@@ -16,8 +16,9 @@ This is version 0.2, a test version.
 - **Prices:** currency, runes, anoints and uniques, from poe.ninja.
 - **Passive tree:** the whole tree for every class and ascendancy. Hover over a point to read it. Your own points light up, with plans that show which points to add (green) and which to take off (red).
 - **Test an item:** paste an item from the game, or a screenshot, and see if it is better for you.
-- **Compare:** paste a second build and see which of its gear would help yours.
+- **Learn from a top player:** paste the build of someone who plays your skill. It finds where their damage comes from, tests their gear, gems, jewels, anoint and passive points on your build, and shows the best changes together.
 - **Ask questions:** a free AI on your own PC explains the results.
+- **Web search:** if you turn it on, the AI also looks on Maxroll, Mobalytics, Reddit, YouTube and the wiki, and shows the links.
 - **Memory:** it saves your checks and notes on your PC and uses them in its answers.
 
 [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) does all the maths. The AI only explains the results.
@@ -33,12 +34,26 @@ Windows may warn you, because this is a small free tool without a paid signature
 
 The AI runs on your own graphics card. Setup picks the model: Gemma 4 E4B (6.6 GB) for most cards, or the smarter Gemma 4 12B (7.7 GB) for cards with 16 GB or more.
 
+## Update
+Double-click `Update Anvil AI`. It gets the newest version from this page. Your builds, notes, settings and key stay.
+
+No `Update Anvil AI` in your folder? Then you have the first version. Double-click `Stop Anvil AI`, download the ZIP again, and extract it over the same folder. Choose to replace the files.
+
 ## Load your build
 1. Get a build code. On poe.ninja, open your character and copy its Path of Building code. In Path of Building, use Import/Export, Generate, Copy.
 2. In Anvil AI, open My build and press Paste. Then press Check everything. Most builds take 10 to 25 seconds.
 3. Open My gear to see what you wear, and the lists to see what to change.
 
 Anvil AI can't load a character by name. That needs a login from Grinding Gear Games, and they are not taking new apps right now.
+
+## Let the AI search the web
+1. Open Ask a question and turn on Web search. It is off until you do.
+2. Ask your question. The links it used show under the answer.
+3. It works without a key, but only for a few searches, then it needs a break of up to 10 minutes. For more, make a free account at [app.tavily.com](https://app.tavily.com), copy your key, and paste it under "Add your free key". It is free for 1,000 searches a month, with no card.
+
+Web pages can be old or wrong. The numbers from your own build check are the ones to trust.
+
+**See what top players do:** open Compare builds and press the poe.ninja link. Pick a player, copy their Path of Building code, paste it back, and press Test it on my build. Every change says what to put in and what to take out. Show both trees colours the passive tree: green to add, red to take off, gold for points you both have. The app does not read player builds from poe.ninja by itself, because poe.ninja does not offer them to outside tools.
 
 ## Check prices in the game
 1. In Path of Exile 2, set the display to Windowed Fullscreen.
@@ -55,10 +70,10 @@ Prices are what sellers ask, not what items sold for.
 
 ## Is it safe?
 - No account, no login, no password. It never asks for your Path of Exile login.
-- No tracking. Your builds, notes and questions stay on your PC. "Delete my data" removes them.
+- No tracking. Your builds and notes stay on your PC. So do your questions, unless you turn on web search. "Delete my data" removes them.
 - It only answers your own PC, not other computers or websites.
 - It never plays for you or buys anything. The in-game window presses the game's own copy key once each time you press yours.
-- It contacts pathofexile.com for the lists behind trade links and for live prices if you turn them on, poe.ninja for prices, poe2wiki.net for item details and pictures, and to pobb.in, pob.codes, poe2db.tw, rentry.co or pastebin.com if you paste their links. Setup downloads the app's parts from the Python package site.
+- It contacts pathofexile.com for the lists behind trade links and for live prices if you turn them on, poe.ninja for prices, poe2wiki.net for item details and pictures, tavily.com if you turn on web search (it sees your question, class and main skill), and pobb.in, pob.codes, poe2db.tw, rentry.co or pastebin.com if you paste their links. Setup downloads the app's parts from the Python package site.
 
 ## Good to know
 - Each change is tested alone, so don't add the numbers together.

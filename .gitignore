@@ -13,3 +13,4 @@ backend/data/anvil_ingame*
 backend/data/anvil_prices*
 backend/data/trade_price_state*
 backend/data/anvil_model.txt
+backend/data/anvil_web*

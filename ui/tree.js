@@ -20,7 +20,7 @@ function paint(){
  for(const l of L.lines){const a=by.get(l[0]),b=by.get(l[1]);if(!shown(a)||!shown(b)||(!inside(a)&&!inside(b)))continue;
   const ta=mine[a.id],tb=mine[b.id],ma=mark(a.id),mb=mark(b.id);let g="off";
   if((ma==="add"&&(mb==="add"||(tb&&mb!=="drop")))||(mb==="add"&&ta&&ma!=="drop"))g="add";else if(ta&&tb&&(ma==="drop"||mb==="drop"))g="drop";else if(ta&&tb)g=(ta.set||tb.set)?"w"+(ta.set||tb.set):"on";group[g].push(l,a,b)}
- const LOOK={off:["#3c3a35",wide],on:["#e8bf6a",wide*1.7],w1:["#e0705a",wide*1.7],w2:["#5fb7e8",wide*1.7],w3:["#c58be8",wide*1.7],add:["#5ff08a",wide*2.4],drop:["#ff5140",wide*2.4]};
+ const LOOK={off:["#3c3a35",wide],on:["#e8bf6a",wide*1.7],w1:["#e8bf6a",wide*1.7],w2:["#e8bf6a",wide*1.7],w3:["#e8bf6a",wide*1.7],add:["#5ff08a",wide*2.4],drop:["#ff5140",wide*2.4]};
  for(const g in group){if(!group[g].length)continue;cx.strokeStyle=LOOK[g][0];cx.lineWidth=LOOK[g][1];cx.beginPath();for(let i=0;i<group[g].length;i+=3){const arc=group[g][i][2],a=group[g][i+1],b=group[g][i+2];if(arc){cx.moveTo(arc[0]+arc[2]*Math.cos(arc[3]),arc[1]+arc[2]*Math.sin(arc[3]));cx.arc(arc[0],arc[1],arc[2],arc[3],arc[4])}else{cx.moveTo(a.x,a.y);cx.lineTo(b.x,b.y)}}cx.stroke()}
  // far away: dots. close up: the real icons
  const bare=!Object.keys(mine).length,near=z>.075,frames=near&&picture("frames",true),small=near&&picture("small"),large=near&&picture("large"),reward=near&&picture("reward");
@@ -75,7 +75,9 @@ function row(mode,goal,word,pts,gen){const key=[mode,goal,pts].join(),b=el("butt
 let planGen=0;
 function ask(){const gen=++planGen,pts=+$("tPts").value;choose(null);$("plans").replaceChildren(el("h3","",`Add ${pts} new points`),el("p","note","For points you have not spent yet, or get next."),...WANT.flatMap(w=>row("next",w[0],w[1],pts,gen)),el("h3","",`Move up to ${pts} points`),el("p","note","Take points off and spend them somewhere better. In the game, taking points off costs gold."),...WANT.flatMap(w=>row("respec",w[0],w[1],pts,gen)))}
 $("tPts").onchange=()=>forId&&ask();
-window.openTree=async build=>{try{if(build===forId&&L){draw();return}
+// Another player's tree over yours, or one of their changes: green to add, red to take off, gold stays
+async function lay(p){if(cls!==own.class||asc!==own.ascendancy)await change(own.class,own.ascendancy);const w=new Map(Object.entries(p.words||{}));choose({key:"theirs",words:w,addSet:new Set((p.add||[]).map(String)),dropSet:new Set((p.drop||[]).map(String))});say(p.both?`Gold: you both have it (${p.keep.length}). Green: only they have it (${p.add.length}). Red: only you have it (${p.drop.length}).`:"Green: add these. Red: take these off. Gold: keep.")}
+window.openTree=async(build,other)=>{try{if(build===forId&&L){if(other&&build)await lay(other);else draw();return}
  if(!build){forId="";own={};mine={};planGen++;$("plans").replaceChildren(el("p","note","Check your build first. Then your points light up here, with plans for what to add and what to take off."));say("Hover over any point to see what it does.");$("tBack").hidden=true;await show(cls,asc);all();return}
- say("Reading your points...");forId=build;plan=null;own=await api("tree-mine",{id:build});if(own.ascendancy==="None")own.ascendancy="";await show(own.class,own.ascendancy);mine=own.taken;$("tBack").hidden=true;const w=Object.values(mine).some(t=>t.set);say(`${Object.values(mine).filter(t=>!t.free).length} points lit up.${w?" Red and blue lines are your weapon sets.":""}`);$("zmine").click();ask()}catch(e){forId="";say("");fail(e)}};
+ say("Reading your points...");forId=build;plan=null;own=await api("tree-mine",{id:build});if(own.ascendancy==="None")own.ascendancy="";await show(own.class,own.ascendancy);mine=own.taken;$("tBack").hidden=true;say(`${Object.values(mine).filter(t=>!t.free).length} points lit up. Gold is yours.`);$("zmine").click();ask();if(other)await lay(other)}catch(e){forId="";say("");fail(e)}};
 })();
