@@ -8,7 +8,8 @@ from typing import Any
 from app import know, prices
 
 Row = dict[str, Any]
-ASK = "What do you want most: more damage, more EHP (harder to kill), or a cheap upgrade? Tell me your budget too, like 5 divines."
+ASK = "What do you want most: more damage, more EHP (harder to kill), or both?"
+ASK_BUDGET = "What's your budget? Type a number of divines, like 20. Or say \"no limit\", or \"skip\" to see cheap ideas first."
 USUAL = 5.0  # divines: the first pick when the player names no budget. Bigger budgets are always shown under it
 LEVELS = (5.0, 50.0, 200.0, 800.0, float("inf"))
 NO_LIMIT = re.compile(r"\b(unlimited|no (?:budget )?limit|any price|money is no|price (?:does not|doesn't) matter|best in slot|bis)\b", re.I)
@@ -17,6 +18,7 @@ BUY = re.compile(r"\b(buy|budget|spend|afford|purchase)\b", re.I)
 WANT = re.compile(r"\b(upgrades?|better|improve|stronger|fix|cheap\w*|best pick|need more|want more|help me)\b", re.I)
 # Text that changes how a build plays. Path of Building may count the gain and miss the cost
 TWIST = re.compile(r"\b(cannot|can't|instead of|before Life|have no|converts? \d+%|Converted to|is 0|lose \d+%)\b", re.I)
+CEILING = re.compile(r"\b(ceiling|most (?:dps|damage|ehp)|max(?:imum)? (?:dps|damage|ehp)|highest (?:dps|damage|ehp)|how far can|full potential|best possible)\b", re.I)
 FACT = re.compile(r"^\s*(what does|what is|what's|whats|how much|does|do i|is|are|why|how does|what do)\b", re.I)
 ODD = re.compile(r"\b(contrarian|off.?meta|unusual|weird|underrated|overlooked|nobody (?:else )?(?:uses|plays)|something different)\b", re.I)
 
@@ -24,6 +26,7 @@ ODD = re.compile(r"\b(contrarian|off.?meta|unusual|weird|underrated|overlooked|n
 def budget(text: str, earlier: list[str]) -> float | None:
     """The budget in divines, from this question or the last one that named one."""
     for said in (text, *reversed(earlier)):
+        said = re.sub(r"^\s*(\d+(?:[.,]\d+)?)\s*$", r"\1 divines", said)  # a number alone answers ASK_BUDGET
         if NO_LIMIT.search(said):
             return float("inf")
         found = MONEY.search(said)
@@ -38,14 +41,23 @@ def budget(text: str, earlier: list[str]) -> float | None:
 
 def wants(text: str, last: str) -> bool:
     """Whether the player asks what to change, not what something is."""
-    if last.strip() == ASK or ODD.search(text) or BUY.search(text) or NO_LIMIT.search(text):
+    if last.strip() in (ASK, ASK_BUDGET) or ODD.search(text) or BUY.search(text) or NO_LIMIT.search(text):
         return True
     return not FACT.search(text) and bool(WANT.search(text) or know.SURVIVE.search(text) or know.DAMAGE.search(text))
 
 
+def ask_budget(text: str, history: list[dict[str, str]]) -> bool:
+    """Ask once in a chat, when the player wants more damage or EHP or wants to buy, and never named a budget."""
+    mine = [str(m.get("content", "")) for m in history if m.get("role") == "user"]
+    asked = any(str(m.get("content", "")).strip() == ASK_BUDGET for m in history)
+    last = next((str(m.get("content", "")).strip() for m in reversed(history) if m.get("role") == "assistant"), "")
+    goal = know.SURVIVE.search(text) or know.DAMAGE.search(text) or BUY.search(text) or last == ASK
+    return bool(goal) and not asked and not ODD.search(text) and budget(text, mine) is None
+
+
 def unclear(text: str, last: str) -> bool:
     """A short "make it better" with no goal, budget or name in it: ask once, do not guess."""
-    return (last.strip() != ASK and len(text.split()) <= 8 and bool(re.search(r"\b(better|improve|upgrade|help|stronger)\b", text, re.I))
+    return (last.strip() not in (ASK, ASK_BUDGET) and len(text.split()) <= 8 and bool(re.search(r"\b(better|improve|upgrade|help|stronger)\b", text, re.I))
             and not (know.SURVIVE.search(text) or know.DAMAGE.search(text) or MONEY.search(text) or NO_LIMIT.search(text) or BUY.search(text) or ODD.search(text)
                      or re.search(r"\b(strength|dexterity|intelligence|spirit|resist\w*|cheap\w*|mana|life|speed)\b", text, re.I) or FACT.search(text)))
 
@@ -69,7 +81,7 @@ def more(result: Row, first: Row, most: float | None, worth: Callable[[Row], flo
             lines.append(("No limit" if top == float("inf") else f"Up to {top:.0f} divines") + f": {row['do']}. DPS {row['dps']:+}%, EHP {row['ehp']:+}%. {row['price']['words']}.")
         start = top
     if lines:
-        return "With more to spend:\n" + "\n".join(lines)
+        return "With more to spend:\n" + "\n".join(lines) + "\nAsk \"what is my ceiling?\" to see how far this build can go."
     return "" if most == float("inf") else "With more to spend: I found no single item with a known price that beats this one."
 
 

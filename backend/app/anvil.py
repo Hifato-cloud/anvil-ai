@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app import advice, art, know, learn, prices, treemap, web
+from app import advice, ceiling, art, know, learn, prices, treemap, web
 from app.build_check import build_check
 from app.item_upgrades import find_upgrades, score
 from app.pob_details import stored_build_xml
@@ -883,6 +883,33 @@ def _uses(build_id: str, question: str) -> str:
     return "\n".join(out)
 
 
+_TOP: dict[str, str] = {}
+
+
+async def _set_for(build_id: str, goal: str, most: float) -> str:
+    """The best set of priced items for a budget, worn together. Two ways of choosing are tried, the better one is kept."""
+    key = f"{build_id}:{installed_pob2_stamp()}:{goal}:{most}"
+    if key not in _TOP:
+        raw, xml, uniques = await _raw(build_id), _xml(build_id), dict(_uniques())
+        got = [g for g in await asyncio.gather(*(asyncio.to_thread(ceiling.reach, xml, raw, uniques, lambda r: _goal_score(r, goal), _row, most, way) for way in (False, True))) if g]
+        best = max(got, key=lambda r: _goal_score(r, goal), default=None)
+        _TOP[key] = ceiling.words(f"BEST SET FOR {most:g} DIVINES, worn together", best) if best and len(best["took"]) > 1 else ""
+    return _TOP[key]
+
+
+async def _ceiling(build_id: str) -> str:
+    key = f"{build_id}:{installed_pob2_stamp()}"
+    if key not in _TOP:
+        raw, xml, uniques = await _raw(build_id), _xml(build_id), dict(_uniques())
+        most = [asyncio.to_thread(ceiling.reach, xml, raw, uniques, lambda r, g=g: _goal_score(r, g), _row) for g in ("damage", "survive")]
+        got = await asyncio.gather(*most)
+        said = "\n\n".join(["The ceiling: the highest I could get this build with gear.", ceiling.words("MOST DPS", got[0]), ceiling.words("MOST EHP", got[1]), ceiling.NOTE])
+        if not all(got):
+            return said
+        _TOP[key] = said
+    return _TOP[key]
+
+
 @router.post("/chat")
 async def chat(req: ChatRequest) -> dict[str, Any]:
     text = req.text.strip()
@@ -892,13 +919,18 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
     await prices.refresh()
     before = next((str(m.get("content", "")) for m in reversed(req.history) if m.get("role") == "user"), "")
     game = await asyncio.to_thread(know.look_up, text, before[:500], str(installed_pob2_stamp()), _uniques)
-    goal = know.goal(text, req.goal if req.goal in GOALS else "both")
+    last = next((str(m.get("content", "")) for m in reversed(req.history) if m.get("role") == "assistant"), "")
+    page_goal = req.goal if req.goal in GOALS else "both"
+    goal = know.goal(text, know.goal(before, page_goal) if last.strip() == advice.ASK_BUDGET else page_goal)
     result = await check(CheckRequest(id=req.id, goal=goal)) if req.id else None
     facts = _facts(result) if result else "No build is loaded yet."
-    last = next((str(m.get("content", "")) for m in reversed(req.history) if m.get("role") == "assistant"), "")
+    if result and (advice.CEILING.search(text) or advice.NO_LIMIT.search(text)):
+        return {"answer": await _ceiling(req.id), "rows": [], "from": "Path of Building", "web_note": None, "links": []}
     tested = await asyncio.to_thread(_try_now, req.id, text, last[:3000], result["you"]) if result else []
     if result and not tested and not game and advice.unclear(text, last):
         return {"answer": advice.ASK, "rows": [], "from": "Anvil AI", "web_note": None, "links": []}
+    if result and not tested and advice.wants(text, last) and advice.ask_budget(text, req.history):
+        return {"answer": advice.ASK_BUDGET, "rows": [], "from": "Anvil AI", "web_note": None, "links": []}
     row, top, steps = None, "", ""
     if result and advice.wants(text, last) and (not tested or know.SURVIVE.search(text) or know.DAMAGE.search(text)):
         most = advice.budget(text, [str(m.get("content", "")) for m in req.history if m.get("role") == "user"])
@@ -915,7 +947,8 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
             about = f"{row['name']}: {row['note']}"
         top, steps = advice.words(row, result["you"], most, bool(advice.ODD.search(text)), about)
         bigger = advice.more(result, row, most, lambda r: _goal_score(r, goal), dict(_uniques()))
-        steps = "\n\n".join(x for x in (steps, bigger) if x)
+        whole = await _set_for(req.id, goal, most) if most is not None and most != float("inf") else ""
+        steps = "\n\n".join(x for x in (steps, whole, bigger) if x)
         if alone:  # nothing else was asked, so the tests are the whole answer and the AI is not needed
             return {"answer": top + "\n\n" + steps, "rows": [row], "from": "Path of Building", "web_note": None, "links": []}
         # Only this pick goes to the AI, so that it does not list ten other things

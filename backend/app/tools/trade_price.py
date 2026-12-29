@@ -409,6 +409,7 @@ def summarize_listings(items: list[dict[str, Any]], total: int, partial: bool = 
     cheapest = []
     first: tuple[float, str] | None = None
     read = 0
+    sellers: set[tuple[str, float, str]] = set()
     for it in items:
         if not isinstance(it, dict):
             continue
@@ -420,6 +421,11 @@ def summarize_listings(items: list[dict[str, Any]], total: int, partial: bool = 
             continue
         if not currency:
             continue
+        # The same seller asking the same price again counts once, as in Exiled Exchange 2
+        seller = str(((it.get("listing") or {}).get("account") or {}).get("name") or "")
+        if seller and (seller, amount, currency) in sellers:
+            continue
+        sellers.add((seller, amount, currency))
         read += 1
         if first is None:
             first = (amount, currency)

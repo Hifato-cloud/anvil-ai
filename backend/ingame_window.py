@@ -31,6 +31,7 @@ user32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 
 GAME = "Path of Exile 2"
 KEYS = {"Ctrl+D": (2, 0x44), "Ctrl+Z": (2, 0x5A), "F4": (0, 0x73), "F7": (0, 0x76)}
+PRICE = "#ffd75e"  # brighter than the rest, so the price is the first thing seen
 BG, PANE, LINE, GOLD, TEXT, DIM, GOOD, BAD, HOT = "#0d0b09", "#1a1510", "#5a4526", "#d3a55c", "#e6dccb", "#a39782", "#8fc67a", "#e08468", "#f07a2c"
 NAMES = {"unique": "#e08a4a", "rare": "#ecdf7c", "magic": "#9da0ff", "currency": "#d8c9a0", "gem": "#4fc0b4"}
 
@@ -282,20 +283,24 @@ class Window:
             child.destroy()
         usual, worth = (d or {}).get("usual"), self.data.get("worth")
         if usual:
-            self.say(self.top_box, f"{'From ' if usual['floor'] else 'About '}{usual['words']}", GOLD, 18, True)
+            self.say(self.top_box, "Sells from" if usual["floor"] else "Sells for about", TEXT, 10)
+            self.say(self.top_box, usual["words"], PRICE, 24, True)
             if usual["floor"] and self.ticks:
-                text = "Over 10,000 like it are for sale, so this is the lowest price. Tick or add stats for a closer one."
+                text = "Too many like it to be sure, so this is the lowest price. Tick or add stats for a closer one."
             elif usual["few"]:
                 text = f"Only {usual['count']} for sale, so this is a rough guess."
             elif usual["from"] == usual["to"]:
                 text = "What most of the cheapest ones ask."
             else:
-                text = f"Most of the cheapest ones ask {usual['from']} to {usual['to']}."
+                text = f"Most of the cheapest ones ask {usual['from']} to {usual['to']}. That is what sellers ask, not what was paid."
             self.say(self.top_box, text, DIM, 9)
+            if usual.get("bait"):
+                self.say(self.top_box, "The cheapest one is far below the rest. It may be a fake price.", HOT, 9)
             if worth:
                 self.say(self.top_box, f"poe.ninja says {worth['words']}", DIM, 9)
         elif worth:
-            self.say(self.top_box, f"About {worth['words']}", GOLD, 18, True)
+            self.say(self.top_box, "Sells for about", TEXT, 10)
+            self.say(self.top_box, worth["words"], PRICE, 24, True)
             self.say(self.top_box, "From poe.ninja. Rolls can change it." if self.data.get("rarity") == "unique" else "From poe.ninja, for one.", DIM, 9)
         elif waiting:
             self.say(self.top_box, "Finding the price...", GOLD, 14)
@@ -399,17 +404,17 @@ class Window:
         elif not d.get("cheapest"):
             self.say(box, "Nothing like it is for sale. Untick a line or lower a number, then search again.", TEXT, 10)
         else:
-            self.say(box, f"{'10,000+' if d['total'] >= 10000 else format(d['total'], ',')} matched", DIM, 9)
+            self.say(box, f"{'Lots' if d['total'] >= 10000 else format(d['total'], ',')} for sale{', instant buyout' if d.get('instant') else ''}. Cheapest first:", DIM, 9)
             table = tk.Frame(box, bg=BG)
             table.pack(fill="x", padx=self.px(12), pady=(self.px(2), 0))
-            for i, share in enumerate((3, 2, 2)):
+            for i, share in enumerate((5, 2, 2)):
                 table.columnconfigure(i, weight=share, uniform="c")
             for i, name in enumerate(("Price", "Item level", "Listed")):
                 self.label(table, name, DIM, 9, anchor="w").grid(row=0, column=i, sticky="we")
             for i, row in enumerate(d["cheapest"], 1):
                 shade = PANE if i % 2 else BG
                 for k, text in enumerate((row["price"], str(row.get("ilvl") or ""), ago(row.get("listed")))):
-                    self.label(table, text, TEXT if not k else DIM, 10, bg=shade, anchor="w", pady=self.px(1)).grid(row=i, column=k, sticky="we")
+                    self.label(table, text, PRICE if not k else DIM, 10, bg=shade, anchor="w", pady=self.px(1)).grid(row=i, column=k, sticky="we")
         buttons = tk.Frame(box, bg=BG)
         buttons.pack(fill="x", padx=self.px(12), pady=(self.px(10), 0))
         if self.ticks:

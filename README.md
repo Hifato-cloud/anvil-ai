@@ -35,7 +35,7 @@ Windows may warn you, because this is a small free tool without a paid signature
 The AI runs on your own graphics card. Setup picks the model: Gemma 4 E4B (6.6 GB) for most cards, or the smarter Gemma 4 12B (7.7 GB) for cards with 16 GB or more.
 
 ## Ask a question
-Open **Ask a question**, paste your build and say what you need, such as "I want more EHP, my budget is 5 divines". Then keep asking: "What gem do I take out?" It gives you one best pick, with DPS and EHP before and after, the price and the steps. If it does not know what you want, it asks. It tests the gem or unique you name on your build and tells you what comes out.
+Open **Ask a question**, paste your build and say what you need, such as "I want more EHP, my budget is 5 divines". Then keep asking: "What gem do I take out?" It gives you one best pick, with DPS and EHP before and after, the price and the steps. If you name no budget, it asks for a number, then shows the best single buy and the best set for that money. Ask "What is my build's ceiling?" to see the most DPS and EHP gear can give it, and what that costs. If it does not know what you want, it asks. It tests the gem or unique you name on your build and tells you what comes out.
 
 It also knows what every gem, unique and named passive does, and what currency and uniques cost now. No build is needed for that.
 

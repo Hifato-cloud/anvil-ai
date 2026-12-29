@@ -205,11 +205,22 @@ def usual_price(found: dict[str, Any]) -> dict[str, Any] | None:
     values = sorted(v for amount, currency in found.get("amounts") or [] if (v := in_one(amount, currency)))
     if not values:
         return None
+    lowest = values[0]
     values = values[len(values) // 10:] if len(values) >= 10 else values
     low, middle, high = (values[min(len(values) - 1, round((len(values) - 1) * share))] for share in (0.25, 0.5, 0.75))
     ends = [prices.words(low), prices.words(high)]
     return {"words": prices.words(middle), "from": ends[0], "to": ends[1], "count": len(values),
-            "floor": (found.get("total") or 0) >= 10_000, "few": len(values) < 5}
+            "bait": len(values) >= 5 and lowest < middle * 0.4, "floor": (found.get("total") or 0) >= 10_000, "few": len(values) < 5}
+
+
+def in_big_money(price: str) -> str:
+    """"2000 exalted" -> "5.3 divine (2,000 exalted)". Anything worth less than a divine stays as it was listed."""
+    found = re.fullmatch(r"\s*([\d.,]+)\s*x?\s*(exalted|chaos)\b.*", price or "", re.I)
+    if not found:
+        return price
+    amount, unit = float(found[1].replace(",", "")), found[2].lower()
+    div = in_one(amount, unit)
+    return f"{prices.words(div)} ({amount:,.0f} {unit})" if div and div >= 1 else price
 
 
 def in_one(amount: float, currency: str) -> float | None:
@@ -264,7 +275,8 @@ async def read_item(req: ItemText) -> dict[str, Any]:
 @router.post("/price")
 async def price(req: PriceRequest) -> dict[str, Any]:
     allowed = {"category", "rarity", "item_name", "base_type"}
-    spec: dict[str, Any] = {k: v for k, v in req.spec.items() if k in allowed}
+    # Instant buyout first: a price you can really buy at. Exiled Exchange 2 starts there too
+    spec: dict[str, Any] = {**{k: v for k, v in req.spec.items() if k in allowed}, "status": "securable"}
     stats = []
     for row in req.rows:
         if row.key:
@@ -274,6 +286,11 @@ async def price(req: PriceRequest) -> dict[str, Any]:
     if stats:
         spec["stats"] = stats
     found = await trade_price.price_check(spec)
+    instant = True
+    if not found.get("error") and not found.get("total"):
+        wider = await trade_price.price_check({**spec, "status": "available"})
+        if not wider.get("error"):
+            found, instant = wider, False
     await prices.refresh()
     keep = ("error", "message", "total", "cheapest", "cheapest_price", "price", "url", "league", "retry_after_seconds", "cached", "unresolved")
     out = {k: found[k] for k in keep if k in found}
@@ -283,6 +300,9 @@ async def price(req: PriceRequest) -> dict[str, Any]:
         if 1 <= divines < float(middle["median"]):
             out["divines"] = round(divines, 1) if divines < 10 else round(divines)
     out["usual"] = usual_price(found)
+    out["instant"] = instant
+    if out.get("cheapest"):
+        out["cheapest"] = [{**row, "price": in_big_money(str(row.get("price") or ""))} for row in out["cheapest"]]
     if out.get("error") == "price_check_disabled":
         out["message"] = "Live prices are off. Turn them on in Anvil AI, under In game."
     return out
