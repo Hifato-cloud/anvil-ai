@@ -9,6 +9,7 @@ backend/data/*.log
 __pycache__/
 backend/data/wiki_mechanics.json
 backend/data/tree_art/
+backend/data/item_art/
 backend/data/anvil_ingame*
 backend/data/anvil_prices*
 backend/data/trade_price_state*

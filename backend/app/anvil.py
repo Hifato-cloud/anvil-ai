@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app import know, learn, prices, treemap, web
+from app import art, know, learn, prices, treemap, web
 from app.build_check import build_check
 from app.item_upgrades import find_upgrades, score
 from app.pob_details import stored_build_xml
@@ -602,6 +602,7 @@ def item_card(text: str) -> dict[str, Any]:
             (top if i < count else mods).append({"text": words, "kind": kind})
     return {"name": name, "base": base, "rarity": rarity, "top": top, "mods": mods, "state": state,
             "quality": (re.findall(r"\d+", facts.get("Quality", "")) or [""])[0], "level": facts.get("Item Level", ""),
+            "sockets": max(len(facts.get("Sockets", "").split()), sum(x.startswith("Rune:") for x in lines)),
             "runes": [v for x in lines if x.startswith("Rune:") and (v := x[5:].strip()) != "None"]}
 
 
@@ -631,7 +632,19 @@ def gear_of(xml: str) -> dict[str, Any]:
 
 @router.post("/gear")
 async def gear(req: CheckRequest) -> dict[str, Any]:
-    return await asyncio.to_thread(gear_of, _xml(req.id))
+    have = await asyncio.to_thread(gear_of, _xml(req.id))
+    await prices.refresh()
+
+    def cost(name: str) -> dict[str, Any] | None:
+        found = prices.find(name)
+        return {"words": found["words"], "few": found.get("few", False)} if found else None
+    for card in [*have["worn"].values(), *have["jewels"]]:
+        card["price"] = cost(card["name"]) if card["rarity"] == "unique" else None
+        card["runes"] = [{"name": r, "price": cost(r)} for r in card["runes"]]
+    for group in have["skills"]:
+        for gem in group:
+            gem["price"] = cost(gem["name"])
+    return have
 
 
 def _groups(xml: str) -> tuple[list[dict[str, Any]], str]:
@@ -1045,6 +1058,14 @@ async def only_anvil(request: Request, call_next):  # type: ignore[no-untyped-de
 async def icon() -> FileResponse:
     """The picture Windows shows for the app's window in the taskbar."""
     return FileResponse(PAGE.with_name("anvil.png"), media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/item-art")
+async def item_art(name: str = "", base: str = "") -> FileResponse:
+    file = await art.picture(name[:120], base[:120])
+    if not file:
+        raise HTTPException(status_code=404, detail="No picture for that.")
+    return FileResponse(file, media_type="image/webp", headers={"Cache-Control": "max-age=604800"})
 
 
 async def page() -> FileResponse:

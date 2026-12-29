@@ -39,6 +39,12 @@ Open **Ask a question**, paste your build and say what you need, such as "I need
 
 It also knows what every gem, unique and named passive does, and what currency and uniques cost now. No build is needed for that.
 
+## My gear
+Your gear is laid out like in the game, with runes in their sockets and the jewels from your passive tree. Point at an item to see its stats, the best upgrade I tested, what to take out, and the price. Click an item to keep that open.
+
+## Changed your gear in the game?
+A build code is a photo of your character on the day you copied it. Copy the new code from poe.ninja, then press **Update my build** at the top.
+
 ## Refresh
 **Refresh**, at the top right, gets new prices and tests your build again. Your build and your questions stay.
 
