@@ -59,8 +59,19 @@ def _open() -> Iterator[sqlite3.Connection | None]:
             con.close()
 
 
-@cache
 def version() -> str:
+    """The app's code and the Path of Building it uses: an update of either one makes every saved test old."""
+    from app.pob_engine import find_pob2_install
+
+    try:
+        pob = (find_pob2_install() / "manifest.xml").stat().st_mtime_ns
+    except (OSError, TypeError):
+        pob = 0
+    return f"{_code()}-{pob}"
+
+
+@cache
+def _code() -> str:
     """Changes with every update of the app, so results of older code are never shown as new."""
     made = hashlib.sha256()
     for path in sorted(Path(__file__).parent.rglob("*")):

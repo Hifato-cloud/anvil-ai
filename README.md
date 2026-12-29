@@ -10,10 +10,11 @@ This is version 0.2, a test version.
 
 ## What you get
 - **Four tabs:** Free (what you can do now), Budget (type your limit), Big spends (no limit), and Ceiling (the most your build can do, and what it costs).
-- **My gear:** everything your build wears, on one page.
+- **My gear:** your DPS, EHP, resistances, crit chance and what you are immune to, with everything your build wears.
 - **In-game window:** point at an item and press Ctrl+D. It shows if the item is better for your build and, if you turn live prices on, what others ask for it. The price comes first, and you can add or remove stats.
 - **Anoints:** every anoint is tried on your amulet, with what the liquid emotions cost.
 - **Prices:** currency, runes, anoints and uniques, from poe.ninja.
+- **Learn from a top player:** paste the Path of Building code of someone with your class and level. It shows if their lead comes from the tree or the gear, and which of their points help you.
 - **Passive tree:** the whole tree for every class and ascendancy. Hover over a point to read it. Your own points light up in gold. It only moves points you already have: red glows where to take one out, green where to put it in. Your tree is also at the bottom of My build.
 - **Test an item:** paste an item from the game, or a screenshot, and see if it is better for you.
 - **Learn from a top player:** paste the build of someone who plays your skill. It finds where their damage comes from, tests their gear, gems, jewels, anoint and passive points on your build, and shows the best changes together.

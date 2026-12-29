@@ -151,6 +151,16 @@ mainObject.continuousIntegrationMode = false
 runCallback("OnInit")
 runCallback("OnFrame")
 if mainObject.promptMsg then error("PoB2 failed to start: " .. tostring(mainObject.promptMsg)) end
+-- Path of Building before 0.28.0 did not know which skills hit with both weapons at once (Eviscerate showed half its damage).
+-- Same rule as its own fix, in memory only; newer versions already have it and are left alone.
+do
+	local map, both = data and data.skillStatMap, "display_skill_hits_with_both_weapons_when_dual_wielding"
+	if map and not map[both] and map["skill_double_hits_when_dual_wielding"] then
+		map[both] = copyTable(map["skill_double_hits_when_dual_wielding"])
+		local more = map["active_skill_damage_+%_final_while_dual_wielding"]
+		if more and #more == 2 then more[2] = nil end
+	end
+end
 POA_BOOTED = true
 
 -- ---------------------------------------------------------------------------
@@ -476,6 +486,28 @@ local function auditStats(output)
 	return stats
 end
 
+-- The character sheet: what a player reads first, for the main skill and the build as it is
+local SHEET_KEYS = {
+	"PreEffectiveCritChance", "CritChance", "CritMultiplier", "Speed", "HitChance", "AverageDamage",
+	"Armour", "Evasion", "EvadeChance", "EffectiveBlockChance", "DeflectChance", "MovementSpeedMod", "LifeRegenRecovery", "ManaRegenRecovery",
+	"Mana", "Ward", "Spirit", "SpiritUnreserved", "Str", "Dex", "Int", "StunThreshold",
+	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
+	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist",
+	"FreezeAvoidChance", "ChillAvoidChance", "ShockAvoidChance", "IgniteAvoidChance", "BleedAvoidChance", "PoisonAvoidChance", "StunAvoidChance",
+	"CurseAvoidChance", "BlindAvoidChance",
+}
+local SHEET_FLAGS = { "CorruptedBloodImmunity", "MaimImmunity", "HinderImmunity", "KnockbackImmunity", "ChaosInoculation" }
+
+local function sheetStats(output)
+	local stats = { }
+	for _, key in ipairs(SHEET_KEYS) do
+		local v = output and output[key]
+		if type(v) == "number" and v == v and math.abs(v) ~= math.huge then stats[key] = v end
+	end
+	for _, key in ipairs(SHEET_FLAGS) do stats[key] = output and output[key] and true or false end
+	return stats
+end
+
 -- Explicit mod lines as shown to the player: rolls resolved, no PoB2 markup
 local function explicitLines(item)
 	local lines = { }
@@ -566,6 +598,7 @@ function poa_audit()
 		level = build.characterLevel,
 		dps_stat = dpsStat(pickStats(base), useFullDPS),
 		base = auditStats(base),
+		sheet = sheetStats(base),
 		slots = slots,
 	})
 end

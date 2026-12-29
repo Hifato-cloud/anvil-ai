@@ -282,7 +282,7 @@ def test_gear(xml: str) -> list[dict[str, Any]]:
         if not audit:
             raise ValueError(engine.last_error or "Path of Building could not check the gear.")
         found = find_upgrades(audit, functools.partial(engine.try_mods, xml))
-        return [{"base": audit.get("base"), "dps_stat": audit.get("dps_stat")}, *found]
+        return [{"base": audit.get("base"), "dps_stat": audit.get("dps_stat"), "sheet": audit.get("sheet")}, *found]
     finally:
         engine.shutdown()
 
@@ -423,6 +423,47 @@ def _summary(build: dict[str, Any], base: dict[str, Any], dps: str) -> dict[str,
     }
 
 
+# What a worn charm protects from for a few seconds, by its base
+CHARMS = {"Thawing Charm": "Freeze", "Staunching Charm": "Bleeding", "Antidote Charm": "Poison", "Dousing Charm": "Ignite",
+          "Grounding Charm": "Shock", "Stone Charm": "Stun", "Silver Charm": "Slows", "Cleansing Charm": "Curses"}
+AVOID = (("Freeze", "Freeze"), ("Chill", "Chill"), ("Shock", "Shock"), ("Ignite", "Ignite"), ("Bleeding", "Bleed"), ("Poison", "Poison"),
+         ("Stun", "Stun"), ("Curses", "Curse"))
+ALSO = (("Corrupted Blood", "CorruptedBloodImmunity"), ("Maim", "MaimImmunity"), ("Hinder", "HinderImmunity"), ("Knockback", "KnockbackImmunity"),
+        ("Chaos damage", "ChaosInoculation"))
+
+
+def _sheet(raw: dict[str, Any], xml: str) -> dict[str, Any]:
+    """The numbers for My gear, in the order a player reads them. Path of Building worked them all out."""
+    s = raw.get("sheet") or {}
+    if not s:
+        return {}
+    charms = {c for slot, text in _parts_of(xml)["worn"].items() if slot.startswith("Charm") for name, c in CHARMS.items() if name in text}
+
+    def n(key: str) -> float:
+        return _num(s, key)
+    attack = [["Crit chance", f"{n('PreEffectiveCritChance') or n('CritChance'):.1f}%"],
+              ["Crit damage bonus", f"+{(n('CritMultiplier') - 1) * 100:.0f}%" if n("CritMultiplier") > 1 else ""],
+              ["Uses each second", f"{n('Speed'):.2f}" if n("Speed") else ""], ["Chance to hit", f"{n('HitChance'):.0f}%" if n("HitChance") else ""],
+              ["Average damage each use", f"{n('AverageDamage'):,.0f}" if n("AverageDamage") else ""]]
+    guard = [["Armour", f"{n('Armour'):,.0f}"], ["Evasion", f"{n('Evasion'):,.0f}"], ["Chance to evade", f"{n('EvadeChance'):.0f}%"],
+             ["Chance to block", f"{n('EffectiveBlockChance'):.0f}%"], ["Chance to deflect", f"{n('DeflectChance'):.0f}%"],
+             ["Runic ward", f"{n('Ward'):,.0f}" if n("Ward") else ""], ["Stun threshold", f"{n('StunThreshold'):,.0f}"]]
+    other = [["Movement speed", f"{(n('MovementSpeedMod') - 1) * 100:+.0f}%"], ["Life back each second", f"{n('LifeRegenRecovery'):,.0f}"],
+             ["Mana", f"{n('Mana'):,.0f}"], ["Mana back each second", f"{n('ManaRegenRecovery'):,.0f}"],
+             ["Spirit", f"{n('Spirit'):,.0f} ({max(0, n('SpiritUnreserved')):,.0f} free)"],
+             ["Strength", f"{n('Str'):,.0f}"], ["Dexterity", f"{n('Dex'):,.0f}"], ["Intelligence", f"{n('Int'):,.0f}"]]
+    immune = [{"name": name, "chance": round(n(key + "AvoidChance")), "charm": name in charms} for name, key in AVOID]
+    if "Slows" in charms:
+        immune.append({"name": "Slows", "chance": 0, "charm": True})
+    if n("BlindAvoidChance") >= 100:
+        immune.append({"name": "Blind", "chance": 100, "charm": False})
+    immune += [{"name": name, "chance": 100, "charm": False} for name, key in ALSO if s.get(key)]
+    ignored = (raw.get("base") or {}).get("IgnoredResists") or ()
+    res = [{"name": e, "now": round(n(e + "Resist")), "max": round(n(e + "Resist") + n(f"Missing{e}Resist")),
+            "spare": max(0, round(n(e + "ResistTotal") - n(e + "Resist"))), "ignored": e + "Resist" in ignored} for e in ("Fire", "Cold", "Lightning", "Chaos")]
+    return {"groups": [["Attack", attack], ["Defence", guard], ["Other", other]], "immune": immune, "res": res}
+
+
 _RAW: dict[str, dict[str, Any]] = {}
 _RUNNING: dict[str, asyncio.Task] = {}
 
@@ -465,6 +506,7 @@ async def _raw(build_id: str) -> dict[str, Any]:
                 out["not_checked"].append(f"{name.replace('_', ' ')}: {part['not_measured']}"[:200])
         head = (out.pop("gear", None) or [{}])
         out["base"], out["dps_stat"], out["gear"] = head[0].get("base") or {}, head[0].get("dps_stat") or "CombinedDPS", head[1:]
+        out["sheet"] = head[0].get("sheet") or {}
         out["main_skill"] = _groups(xml)[1]
         out["seconds"] = round(time.time() - started, 1)
         if out["base"]:
@@ -675,6 +717,16 @@ def _groups(xml: str) -> tuple[list[dict[str, Any]], str]:
     return groups, next((g["name"] for g in groups if g["chosen"]), "")
 
 
+def _code_dps(build_id: str, stat: str, now: float) -> int | None:
+    """The DPS written inside the pasted code, when it is clearly not what Path of Building works out on this PC."""
+    kept = {p.get("stat"): p.get("value") for p in ET.fromstring(_xml(build_id)).findall("Build/PlayerStat")}
+    try:
+        said = float(kept.get(stat) or 0)
+    except ValueError:
+        return None
+    return round(said) if said > 0 and now > 0 and abs(said / now - 1) > 0.05 else None
+
+
 @router.post("/check")
 async def check(req: CheckRequest) -> dict[str, Any]:
     if not find_pob2_install():
@@ -694,7 +746,7 @@ async def check(req: CheckRequest) -> dict[str, Any]:
     _remember("checks", {"id": req.id, "class": you["class"], "level": you["level"], "dps": you["dps"], "ehp": you["ehp"], "top": top})
     await asyncio.to_thread(store.save_helped, req.id, you["class"], you["skill"], [r for r in lists["cheap"] + lists["big"] if _goal_score(r, "both") >= 1])
     return {
-        "you": you, **lists, "last_time": past[-1] if past else None, "not_checked": raw["not_checked"], "seconds": raw["seconds"],
+        "you": {**you, "sheet": _sheet(raw, _xml(req.id)), "code_dps": _code_dps(req.id, raw["dps_stat"], _num(raw["base"], raw["dps_stat"]))}, **lists, "last_time": past[-1] if past else None, "not_checked": raw["not_checked"], "seconds": raw["seconds"],
         "tested": {"uniques": (raw.get("uniques") or {}).get("tested", 0), "jewel mods": (raw.get("jewels") or {}).get("tested", 0),
                    "anoints": (raw.get("anoints") or {}).get("tested", 0)},
     }
@@ -763,6 +815,57 @@ async def compare(req: CompareRequest) -> dict[str, Any]:
         "rows": [{k: r[k] for k in keep if k in r} for r in good], "later": [{k: r[k] for k in keep if k in r} for r in later],
         "tree": done["tree"] if same else None, "their_class": their_head.get("ascendClassName") or their_head.get("className"),
         "words": (done["tree"] or {}).get("words") or {},
+    }
+
+
+class LearnTreeRequest(BaseModel):
+    id: str = Field(max_length=64)
+    other: str = Field(..., min_length=10, max_length=2_000_000)
+
+
+@router.post("/tree-learn")
+async def tree_learn(req: LearnTreeRequest) -> dict[str, Any]:
+    """Another player's tree next to this one: what each of their big points would do here, paid for with points this player has."""
+    mine, other = _xml(req.id), await _load(req.other)
+    theirs = _xml(Path(str(other["pob_xml_path"])).stem)
+    if ET.canonicalize(mine) == ET.canonicalize(theirs):
+        raise HTTPException(status_code=400, detail="That is your own build. Paste another player's build here.")
+    head, their_head = ET.fromstring(mine).find("Build"), ET.fromstring(theirs).find("Build")
+    if head.get("className") != their_head.get("className"):
+        raise HTTPException(status_code=400, detail=f"They play {their_head.get('className')} and you play {head.get('className')}, so their tree starts somewhere else. Pick someone with your class.")
+    level = int(head.get("level") or 1)
+
+    def worth(row: dict[str, Any]) -> float:
+        return _goal_score(row, "both")
+    same = head.get("ascendClassName") == their_head.get("ascendClassName")
+    async with _LEARN:
+        got = await asyncio.to_thread(learn.whole_tree, mine, theirs, level, worth, _row)
+    found = got["tree"]
+    if found.get("why"):
+        raise HTTPException(status_code=502, detail=found["why"])
+    stat = str(got["mine"].get("dps_stat") or "CombinedDPS")
+
+    def dps(base: dict[str, Any] | None) -> int:
+        return round(_num(base or {}, stat))
+    whole = got["whole"]
+    if whole:
+        await prices.refresh()
+        for item in whole["items"]:
+            price = prices.find(item["title"]) if item["kind"] == "Unique" else None
+            item["price"] = price["words"] if price else ""
+    keep = ("dps", "ehp", "loses", "blocked")
+    # Swaps only: a point that needs a level this player does not have is left out
+    good = sorted((r for r in found["rows"] if r["remove"] and not r["blocked"] and worth(r) >= 1), key=worth, reverse=True)
+    return {
+        "level": int(their_head.get("level") or 1), "your_level": level, "both": len(found["keep"]), "theirs": len(found["add"]), "yours": len(found["drop"]),
+        "same_ascendancy": same, "their_ascendancy": their_head.get("ascendClassName") or "none",
+        "their_skill": _groups(theirs)[1], "your_skill": _groups(mine)[1],
+        "you_dps": dps(got["mine"].get("base")), "them_dps": dps(got["theirs"].get("base")),
+        "you_ehp": round(_num(got["mine"].get("base") or {}, "TotalEHP")), "them_ehp": round(_num(got["theirs"].get("base") or {}, "TotalEHP")),
+        "them_with_your_tree": dps(got.get("theirs_with_mine")),
+        "whole": {**{k: whole[k] for k in keep}, "homeless": whole["homeless"], "items": whole["items"], "add": found["add"], "remove": found["drop"],
+                  "with_items": {k: whole["with_items"][k] for k in keep} if whole["with_items"] else None} if whole else None,
+        "tested": len(found["rows"]), "rows": [{k: r[k] for k in ("title", "dps", "ehp", "loses", "add", "remove")} for r in good[:10]],
     }
 
 
@@ -914,10 +1017,12 @@ async def _set_for(build_id: str, goal: str, most: float) -> str:
     return _TOP[key]
 
 
-async def _ceiling(build_id: str) -> dict[str, Any]:
+async def _ceiling(build_id: str, again: bool = False) -> dict[str, Any]:
     """The best set of gear for damage and for survival, each worn and measured together."""
     key = f"{build_id}:{installed_pob2_stamp()}"
-    if key not in _TOP and (kept := await asyncio.to_thread(store.get, f"ceiling:{time.strftime('%Y-%m-%d')}:{key}")):
+    if again:
+        _TOP.pop(key, None)
+    if not again and key not in _TOP and (kept := await asyncio.to_thread(store.get, f"ceiling:{time.strftime('%Y-%m-%d')}:{key}")):
         _TOP[key] = kept
     if key not in _TOP:
         raw, xml, uniques = await _raw(build_id), _xml(build_id), dict(_uniques())
@@ -937,11 +1042,12 @@ def _ceiling_words(top: dict[str, Any]) -> str:
 
 class BuildRequest(BaseModel):
     id: str = Field(max_length=64)
+    again: bool = False
 
 
 @router.post("/ceiling")
 async def ceiling_page(req: BuildRequest) -> dict[str, Any]:
-    top = await _ceiling(req.id)
+    top = await _ceiling(req.id, req.again)
     return {"note": ceiling.NOTE, "sets": [{"goal": g, **(top[g] or {}), "cost": ceiling.cost(top[g]) if top[g] else "",
             "took": [{**t, "price": prices.words(t["div"]) if t["div"] else ""} for t in (top[g] or {}).get("took") or []]} for g in ("damage", "survive")]}
 

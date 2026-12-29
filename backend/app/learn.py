@@ -297,6 +297,94 @@ def _together(mine: str, rows: list[Row], spare: list[Row], worth: Callable[[Row
         engine.shutdown()
 
 
+def _spec(root: ET.Element) -> tuple[ET.Element, int] | None:
+    """The passive tree a build uses, and its place in <Tree>."""
+    tree = root.find("Tree")
+    specs = tree.findall("Spec") if tree is not None else []
+    if not specs:
+        return None
+    at = int(tree.get("activeSpec") or 1) - 1
+    spec = specs[at if 0 <= at < len(specs) else 0]
+    return spec, list(tree).index(spec)
+
+
+def with_tree(build: str, other: str) -> tuple[str, int] | None:
+    """``build`` with the whole passive tree of ``other`` and its own gear and jewels, and how many of its jewels found no socket there."""
+    root, their_root = ET.fromstring(build), ET.fromstring(other)
+    here, there = _spec(root), _spec(their_root)
+    if not here or not there:
+        return None
+    (old, at), (new, _) = here, there
+    taken = set((new.get("nodes") or "").split(","))
+    mine = {s.get("nodeId"): s.get("itemId") for s in old.iter("Socket") if s.get("itemId") not in (None, "", "0") and s.get("nodeId") in set((old.get("nodes") or "").split(","))}
+    open_nodes = [s.get("nodeId") for s in new.iter("Socket") if s.get("nodeId") in taken]
+    open_nodes += [n for n in mine if n in taken and n not in open_nodes]
+    placed = {n: i for n, i in mine.items() if n in open_nodes}
+    left = [i for n, i in mine.items() if n not in placed]
+    for node in open_nodes:
+        if node not in placed and left:
+            placed[node] = left.pop(0)
+    sockets = new.find("Sockets")
+    if sockets is None:
+        sockets = ET.SubElement(new, "Sockets")
+    for s in list(sockets):
+        sockets.remove(s)
+    for node, item in placed.items():
+        ET.SubElement(sockets, "Socket", {"nodeId": node, "itemId": item})
+    tree = root.find("Tree")
+    tree.remove(old)
+    tree.insert(at, new)
+    return ET.tostring(root, encoding="unicode"), len(left)
+
+
+def whole_tree(mine: str, theirs: str, level: int, worth: Callable[[Row], float], measure: Callable[..., Row]) -> Row:
+    """Is their lead the tree or the gear? Their whole tree with this player's gear, the other way round, and the one or two items that suit that tree."""
+    mixed, turned = with_tree(mine, theirs), with_tree(theirs, mine)
+    my_worn, my_jewels = worn_items(mine)
+    their_worn, their_jewels = worn_items(theirs)
+    items = [("Rare gear" if not t.startswith("Rarity: UNIQUE") else "Unique", t) for s, t in their_worn.items() if _name(t) not in {_name(x) for x in my_worn.values()} and "Flask" not in s and "Charm" not in s]
+    items += [("Jewel", t) for t in their_jewels if t not in my_jewels]
+
+    def audit(xml: str) -> Row:
+        engine = PobEngine()
+        try:
+            return engine.audit_items(xml) or {}
+        finally:
+            engine.shutdown()
+
+    with ThreadPoolExecutor(4) as pool:
+        jobs = [pool.submit(audit, x) for x in (mine, theirs, *((mixed[0], turned[0]) if mixed and turned else ()))]
+        tree = pool.submit(_tree, mine, theirs, measure)
+        gear = pool.submit(_gear, mixed[0], items, level, measure) if mixed else None
+        audits = [j.result() for j in jobs]
+        out: Row = {"mine": audits[0], "theirs": audits[1], "tree": tree.result(), "whole": None}
+        rows = gear.result() if gear else []
+    if len(audits) < 4 or not all(a.get("base") for a in audits):
+        return out
+    stat = str(audits[0].get("dps_stat") or "CombinedDPS")
+    base = audits[0]["base"]
+    out["whole"] = {**_tested(measure, base, audits[2]["base"], stat, level), "homeless": mixed[1], "items": [], "with_items": None}
+    out["theirs_with_mine"] = audits[3]["base"]
+    # The best one or two of their items on top of that tree, worn together
+    engine, now, used = PobEngine(), mixed[0], set()
+    try:
+        for row in sorted((r for r in rows if not r["blocked"] and worth(r) >= 3), key=worth, reverse=True):
+            if row["slot"] in used or len(used) == 2:
+                continue
+            done = engine.equip_item(now, row["text"], row["slot"]) or {}
+            if done.get("xml") and done.get("stats"):
+                now = done["xml"]
+                used.add(row["slot"])
+                out["whole"]["items"].append({k: row[k] for k in ("kind", "title", "slot", "out")})
+        if used:
+            end = (engine.audit_items(now) or {}).get("base")
+            if end:
+                out["whole"]["with_items"] = _tested(measure, base, end, stat, level)
+    finally:
+        engine.shutdown()
+    return out
+
+
 def learn(mine: str, theirs: str, level: int, worth: Callable[[Row], float], measure: Callable[..., Row]) -> Row:
     my_worn, my_jewels = worn_items(mine)
     their_worn, their_jewels = worn_items(theirs)
