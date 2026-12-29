@@ -321,7 +321,8 @@ def assemble(raw: dict[str, Any], goal: str) -> dict[str, Any]:
             (free if mine else others).append({
                 "kind": "Support gem" if mine else "Support gem, other skill", "do": f"{skill.get('skill')}: swap {swap.get('take_out')} for {swap.get('put_in')}",
                 "dps": swap.get("gain_percent") or 0, "ehp": 0, "loses": [], "skill": skill.get("skill"),
-                "note": f"{swap.get('effects') or ''} This gain is for {skill.get('skill')} only.".strip(),
+                "own": [round((skill.get("now") or {}).get("dps") or 0), round((swap.get("after") or {}).get("dps") or 0)],
+                "note": str(swap.get("effects") or ""),
             })
     runes = parts.get("runes")
     for slot in runes if isinstance(runes, list) else []:
