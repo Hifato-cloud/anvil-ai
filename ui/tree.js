@@ -1,0 +1,81 @@
+// The passive tree map: whole tree, hover text, the player's points, and plans that light up what to add and remove.
+(()=>{
+const $=i=>document.getElementById(i),cv=$("map"),cx=cv.getContext("2d"),SIZE={small:[74,100],notable:[112,160],keystone:[164,222],jewel:[110,160],begin:[0,96]};
+let L=null,by=new Map(),links=new Map(),art={},mine={},cls="",asc="",view={x:0,y:0,z:.03},hover=null,plan=null,focus="",plans=new Map(),forId="",found=new Set(),flight=0,queued=false,seq=0;
+const say=t=>$("mapSay").textContent=t;
+function draw(){if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;paint()})}}
+function picture(name,must){if(!art[name]){const i=new Image;i.onload=()=>{i.ready=true;draw()};i.onerror=()=>{if(must)say("The game pictures could not be read from Path of Building, so the map uses plain dots.")};i.src="/api/anvil/tree-art/"+encodeURIComponent(name);art[name]=i}return art[name].ready?art[name]:null}
+const shown=n=>!n.a||n.a===((L.same_as||{})[asc]||asc);
+const mark=id=>!plan?"":plan.addSet.has(id)?"add":plan.dropSet.has(id)?"drop":"";
+function paint(){
+ const r=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;if(!L||!W)return;
+ if(cv.width!==Math.round(W*r)||cv.height!==Math.round(H*r)){cv.width=Math.round(W*r);cv.height=Math.round(H*r)}
+ const z=view.z;cx.setTransform(r,0,0,r,0,0);cx.fillStyle="#07090b";cx.fillRect(0,0,W,H);
+ cx.setTransform(r*z,0,0,r*z,r*(W/2-view.x*z),r*(H/2-view.y*z));
+ const x0=view.x-W/2/z-260,x1=view.x+W/2/z+260,y0=view.y-H/2/z-260,y1=view.y+H/2/z+260,inside=n=>n.x>x0&&n.x<x1&&n.y>y0&&n.y<y1;
+ const back=picture(asc||cls),ring=picture("ring");
+ if(back)cx.drawImage(back,-1500,-1500,3000,3000);if(ring)cx.drawImage(ring,-2000,-2000,4000,4000);
+ // lines, grouped so that each colour is one stroke
+ const wide=Math.max(9,1.1/z),group={off:[],on:[],w1:[],w2:[],w3:[],add:[],drop:[]};
+ for(const l of L.lines){const a=by.get(l[0]),b=by.get(l[1]);if(!shown(a)||!shown(b)||(!inside(a)&&!inside(b)))continue;
+  const ta=mine[a.id],tb=mine[b.id],ma=mark(a.id),mb=mark(b.id);let g="off";
+  if((ma==="add"&&(mb==="add"||(tb&&mb!=="drop")))||(mb==="add"&&ta&&ma!=="drop"))g="add";else if(ta&&tb&&(ma==="drop"||mb==="drop"))g="drop";else if(ta&&tb)g=(ta.set||tb.set)?"w"+(ta.set||tb.set):"on";group[g].push(l,a,b)}
+ const LOOK={off:["#3c3a35",wide],on:["#e8bf6a",wide*1.7],w1:["#e0705a",wide*1.7],w2:["#5fb7e8",wide*1.7],w3:["#c58be8",wide*1.7],add:["#5ff08a",wide*2.4],drop:["#ff5140",wide*2.4]};
+ for(const g in group){if(!group[g].length)continue;cx.strokeStyle=LOOK[g][0];cx.lineWidth=LOOK[g][1];cx.beginPath();for(let i=0;i<group[g].length;i+=3){const arc=group[g][i][2],a=group[g][i+1],b=group[g][i+2];if(arc){cx.moveTo(arc[0]+arc[2]*Math.cos(arc[3]),arc[1]+arc[2]*Math.sin(arc[3]));cx.arc(arc[0],arc[1],arc[2],arc[3],arc[4])}else{cx.moveTo(a.x,a.y);cx.lineTo(b.x,b.y)}}cx.stroke()}
+ // far away: dots. close up: the real icons
+ const bare=!Object.keys(mine).length,near=z>.075,frames=near&&picture("frames",true),small=near&&picture("small"),large=near&&picture("large"),reward=near&&picture("reward");
+ for(const n of L.nodes){if(!shown(n)||!inside(n))continue;const t=mine[n.id],m=mark(n.id),lit=t&&m!=="drop"||m==="add",[si,sf]=SIZE[n.k];
+  if(frames){cx.fillStyle="#0b0c0d";cx.beginPath();cx.arc(n.x,n.y,sf*.36,0,7);cx.fill();const sheet=n.i&&{large,small,reward}[n.i[0]],s=n.i&&{large:128,small:64,reward:168}[n.i[0]];
+   if(sheet&&si&&n.k!=="jewel"){cx.globalAlpha=lit||bare?1:.5;cx.save();cx.beginPath();cx.arc(n.x,n.y,si/2,0,7);cx.clip();cx.drawImage(sheet,n.i[1]%24*s,Math.floor(n.i[1]/24)*s,s,s,n.x-si/2,n.y-si/2,si,si);cx.restore();cx.globalAlpha=1}
+   const f=n.f[lit?1:0];if(f>=0)cx.drawImage(frames,f%12*176,Math.floor(f/12)*176,176,176,n.x-sf/2,n.y-sf/2,sf,sf)}
+  else{const d=Math.max(sf*(t||m?.5:.34),(t||m?2:n.k==="small"?.8:n.k==="keystone"?2.8:1.6)/z);cx.fillStyle=m==="add"?"#5ff08a":m==="drop"?"#ff5140":t?(t.set?LOOK["w"+t.set][0]:"#ffd98a"):n.k==="small"?"#57534a":"#8d8676";cx.beginPath();cx.arc(n.x,n.y,d,0,7);cx.fill()}
+  if(m||found.has(n.id)||n.id===focus||n===hover){cx.lineWidth=Math.max(12,2.4/z);cx.strokeStyle=n===hover||n.id===focus?"#fff":m==="add"?"#5ff08a":m==="drop"?"#ff5140":"#7cc4ff";cx.beginPath();cx.arc(n.x,n.y,Math.max(sf*.62,7/z),0,7);cx.stroke()}}
+}
+function fit(list,most=.42){const p=list.map(i=>by.get(i)).filter(Boolean);if(!p.length)return;const xs=p.map(n=>n.x),ys=p.map(n=>n.y),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys),W=cv.clientWidth||800,H=cv.clientHeight||600;go((a+b)/2,(c+d)/2,Math.min(most,W/(b-a+700),H/(d-c+700)))}
+function go(x,y,z){const f={...view},my=++flight,t0=performance.now(),ms=matchMedia("(prefers-reduced-motion:reduce)").matches||document.hidden?0:420;const step=t=>{if(my!==flight)return;const k=ms?Math.min(1,(t-t0)/ms):1,e=1-(1-k)**3;view={x:f.x+(x-f.x)*e,y:f.y+(y-f.y)*e,z:f.z*(z/f.z)**e};draw();if(k<1)requestAnimationFrame(step)};if(ms)setTimeout(()=>{if(my===flight){view={x,y,z};draw()}},ms+60);step(performance.now())}
+const all=()=>go(0,0,Math.min(cv.clientWidth,cv.clientHeight)/27800);
+// ---------- mouse, touch and keys
+const at=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]},world=(px,py)=>[view.x+(px-cv.clientWidth/2)/view.z,view.y+(py-cv.clientHeight/2)/view.z];
+
+function zoom(k,px=cv.clientWidth/2,py=cv.clientHeight/2){flight++;const[a,b]=world(px,py);view.z=Math.max(.018,Math.min(1.3,view.z*k));const[c,d]=world(px,py);view.x+=a-c;view.y+=b-d;draw()}
+function pick(px,py){if(!L)return null;const[x,y]=world(px,py);let best=null,near=1e9;for(const n of L.nodes){if(!shown(n))continue;const d=Math.hypot(n.x-x,n.y-y);if(d<Math.max(SIZE[n.k][1]*.5,9/view.z)&&d<near){near=d;best=n}}return best}
+function tell(n,px,py){const b=$("mapTip");hover=n;if(!n){b.hidden=true;draw();return}
+ const t=mine[n.id],m=mark(n.id),w=(t&&t.text)||(plan&&plan.words.get(n.id))||L.text[n.id]||["Passive point"],kind={small:"Passive point",notable:"Notable",keystone:"Keystone",jewel:"Jewel socket",begin:"Ascendancy start"}[n.k];
+ b.replaceChildren(el("b","",w[0]),el("div","note",kind+(n.a?", "+asc:"")),...w.slice(1).map(s=>el("div","mods",s)),el("div",m==="add"?"up":m==="drop"?"down":"note",m==="add"?"Add this point":m==="drop"?"Take this point off":t?(t.set?`You have this, weapon set ${t.set} only`:"You have this"):"Not taken"));b.hidden=false;
+ const W=cv.clientWidth,H=cv.clientHeight;b.style.left=Math.max(6,Math.min(W-b.offsetWidth-6,px+18))+"px";b.style.top=Math.max(6,Math.min(H-b.offsetHeight-6,py+18))+"px";draw()}
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const fingers=new Map();let gap=0;
+cv.onpointerdown=e=>{flight++;cv.setPointerCapture(e.pointerId);fingers.set(e.pointerId,at(e));gap=0;cv.classList.add("drag")};
+cv.onpointermove=e=>{const p=at(e),old=fingers.get(e.pointerId);if(!old){tell(pick(...p),...p);return}fingers.set(e.pointerId,p);
+ if(fingers.size===1){view.x-=(p[0]-old[0])/view.z;view.y-=(p[1]-old[1])/view.z;if(Math.hypot(p[0]-old[0],p[1]-old[1])>1)tell(null);draw()}else{const[a,b]=[...fingers.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)zoom(d/gap,(a[0]+b[0])/2,(a[1]+b[1])/2);gap=d}};
+cv.onpointerup=cv.onpointercancel=e=>{fingers.delete(e.pointerId);gap=0;if(!fingers.size)cv.classList.remove("drag");const p=at(e);if(e.type==="pointerup")tell(pick(...p),...p)};
+cv.onpointerleave=()=>{if(!fingers.size)tell(null)};cv.addEventListener("wheel",e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0014),...at(e))},{passive:false});
+cv.onkeydown=e=>{const s=70/view.z,k={ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,-s],ArrowDown:[0,s]}[e.key];if(k){view.x+=k[0];view.y+=k[1];draw()}else if(e.key==="+"||e.key==="=")zoom(1.3);else if(e.key==="-")zoom(1/1.3);else return;e.preventDefault()};
+$("zin").onclick=()=>zoom(1.4);$("zout").onclick=()=>zoom(1/1.4);$("zall").onclick=all;$("zmine").onclick=()=>Object.keys(mine).length?fit(Object.keys(mine).filter(i=>by.get(i)&&!by.get(i).a),.3):all();
+new ResizeObserver(draw).observe(cv);
+$("find").oninput=()=>{const q=$("find").value.trim().toLowerCase();found=new Set(q.length<3||!L?[]:L.nodes.filter(n=>shown(n)&&(L.text[n.id]||[]).join(" ").toLowerCase().includes(q)).map(n=>n.id));$("foundN").textContent=q.length<3?"":`${found.size} found`;if(found.size&&found.size<40)fit([...found]);else draw()};
+// ---------- which tree
+function options(sel,list,now,none){sel.replaceChildren(...(none?[Object.assign(el("option","",none),{value:""})]:[]),...list.map(v=>Object.assign(el("option","",v),{value:v,selected:v===now})));if(!now&&none)sel.value=""}
+async function show(c,a){const my=++seq,d=await api("tree?cls="+encodeURIComponent(c)+"&asc="+encodeURIComponent(a));if(my!==seq)return;L=d;by=new Map(L.nodes.map(n=>[n.id,n]));cls=c||L.classes[0].name;asc=a;const k=L.classes.find(x=>x.name===cls)||L.classes[0];options($("tClass"),L.classes.map(x=>x.name),cls);options($("tAsc"),k.ascendancies,asc,"No ascendancy");draw()}
+const mineNow=()=>forId&&own.class===cls&&own.ascendancy===asc?own.taken:{};let own={};
+async function change(c,a){tell(null);choose(null);await show(c,a);mine=mineNow();const same=Object.keys(mine).length>0;say(same?"Gold points are yours.":own.class?"This is another class or ascendancy, so none of your points show. Press Back to my tree.":"");$("tBack").hidden=same||!own.class}
+$("tClass").onchange=()=>change($("tClass").value,"").catch(fail);$("tAsc").onchange=()=>change(cls,$("tAsc").value).catch(fail);$("tBack").onclick=()=>change(own.class,own.ascendancy).then(()=>$("zmine").click()).catch(fail);
+// ---------- plans on the side
+const WANT=[["no_loss","More DPS, keep your EHP"],["dps","Most DPS"],["ehp","Most EHP"]];
+function choose(p){plan=p;focus="";document.querySelectorAll(".plan").forEach(b=>b.setAttribute("aria-expanded",!!p&&b.dataset.k===p.key));document.querySelectorAll(".steps").forEach(s=>s.hidden=!p||s.dataset.k!==p.key);if(p)fit([...p.addSet,...p.dropSet]);else draw()}
+function step(x,how){const b=el("button","step "+(how==="add"?"plus":"minus"));b.append(el("span","sign",how==="add"?"+":"−"),el("span","",x.name+(x.weapon_set?` (weapon set ${x.weapon_set})`:"")),el("span","s",(x.stats||[]).join(", ")));b.onmouseenter=b.onfocus=()=>{focus=x.id;draw()};b.onmouseleave=b.onblur=()=>{focus="";draw()};b.onclick=()=>{const n=by.get(x.id);if(n)go(n.x,n.y,Math.max(view.z,.32));focus=x.id};return b}
+function row(mode,goal,word,pts,gen){const key=[mode,goal,pts].join(),b=el("button","plan"),s=el("div","steps"),g=el("span","g","Working...");b.dataset.k=s.dataset.k=key;s.hidden=true;b.disabled=true;b.setAttribute("aria-expanded",false);b.append(el("span","t",word),g);
+ api("tree-plan",{id:forId,mode,goal,points:pts}).then(d=>{if(gen!==planGen)return;const none=!d.ok||(!d.add.length&&!d.remove.length);if(none){g.textContent=d.ok?(d.search_complete?"Nothing better found":"Nothing found in time"):"Can't be tested";b.title=d.message||"";return}
+  b.dataset.sig=mode+[...d.remove,"/",...d.add].map(x=>x.id||x).join();const twin=[...document.querySelectorAll(".plan")].filter(q=>q.dataset.sig===b.dataset.sig);if(twin.length>1)twin[1].hidden=true;
+  g.replaceChildren(pct(d.dps_pct,"DPS"),pct(d.ehp_pct,"EHP"));b.disabled=false;const words=new Map([...d.add,...d.remove].map(x=>[x.id,[x.name,...(x.stats||[])]]));
+  const worse=(d.changes||[]).filter(x=>x.better===false).slice(0,6);if(worse.length)s.append(el("p","down note","Gets worse: "+worse.map(x=>`${x.label} ${+x.before.toFixed(1)}${x.percent?"%":""} to ${+x.after.toFixed(1)}${x.percent?"%":""}`).join(", ")+"."));if(d.remove.length)s.append(el("p","note","The score only counts your own DPS and EHP. Read each point before you take it off: things like minion life or movement speed are not in it."));
+  if(d.remove.length)s.append(el("h4","down",`Take off ${d.remove.length}, in this order`),...d.remove.map(x=>step(x,"drop")));if(d.add.length)s.append(el("h4","up",`Add ${d.add.length}, in this order`),...d.add.map(x=>step(x,"add")));
+  if((d.sets_not_checked||[]).length)s.append(el("p","note",`Path of Building could not work out weapon set ${d.sets_not_checked.join(" and ")}, so check that set yourself.`));
+  const p={key,words,addSet:new Set(d.add.map(x=>x.id)),dropSet:new Set(d.remove.map(x=>x.id))};b.onclick=async()=>{if(plan&&plan.key===key)return choose(null);if(cls!==own.class||asc!==own.ascendancy)await change(own.class,own.ascendancy);choose(p)}}).catch(e=>{if(gen===planGen){g.textContent="Did not work";fail(e)}});return[b,s]}
+let planGen=0;
+function ask(){const gen=++planGen,pts=+$("tPts").value;choose(null);$("plans").replaceChildren(el("h3","",`Add ${pts} new points`),el("p","note","For points you have not spent yet, or get next."),...WANT.flatMap(w=>row("next",w[0],w[1],pts,gen)),el("h3","",`Move up to ${pts} points`),el("p","note","Take points off and spend them somewhere better. In the game, taking points off costs gold."),...WANT.flatMap(w=>row("respec",w[0],w[1],pts,gen)))}
+$("tPts").onchange=()=>forId&&ask();
+window.openTree=async build=>{try{if(build===forId&&L){draw();return}
+ if(!build){forId="";own={};mine={};planGen++;$("plans").replaceChildren(el("p","note","Check your build first. Then your points light up here, with plans for what to add and what to take off."));say("Hover over any point to see what it does.");$("tBack").hidden=true;await show(cls,asc);all();return}
+ say("Reading your points...");forId=build;plan=null;own=await api("tree-mine",{id:build});if(own.ascendancy==="None")own.ascendancy="";await show(own.class,own.ascendancy);mine=own.taken;$("tBack").hidden=true;const w=Object.values(mine).some(t=>t.set);say(`${Object.values(mine).filter(t=>!t.free).length} points lit up.${w?" Red and blue lines are your weapon sets.":""}`);$("zmine").click();ask()}catch(e){forId="";say("");fail(e)}};
+})();

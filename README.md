@@ -1,0 +1,75 @@
+# Anvil AI
+
+A free Windows helper for Path of Exile 2 builds. Paste your build, and it tests your gear, gems, passive tree, runes, soul cores, jewels and every unique in the game. Then it shows what to change first.
+
+It uses AI to explain the results and answer your questions. Path of Building does the maths.
+
+This is version 0.2, a test version.
+
+![The start page](pictures/start.png)
+
+## What you get
+- **Four lists:** free or nearly free changes, upgrades with a price limit you set, big spends, and the best for your money.
+- **My gear:** everything your build wears, on one page.
+- **In-game window:** point at an item and press Ctrl+D. It shows if the item is better for your build and, if you turn live prices on, what others ask for it. The price comes first, and you can add or remove stats.
+- **Anoints:** every anoint is tried on your amulet, with what the liquid emotions cost.
+- **Prices:** currency, runes, anoints and uniques, from poe.ninja.
+- **Passive tree:** the whole tree for every class and ascendancy. Hover over a point to read it. Your own points light up, with plans that show which points to add (green) and which to take off (red).
+- **Test an item:** paste an item from the game, or a screenshot, and see if it is better for you.
+- **Compare:** paste a second build and see which of its gear would help yours.
+- **Ask questions:** a free AI on your own PC explains the results.
+- **Memory:** it saves your checks and notes on your PC and uses them in its answers.
+
+[Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) does all the maths. The AI only explains the results.
+
+## How to start
+1. On this page press Code, then Download ZIP. Unzip it to a normal folder, such as `C:\AnvilAI`.
+2. Double-click `Setup Anvil AI`. It shows what your PC still needs and asks once. Say yes and it installs it all: Path of Building for PoE 2, Python, the app's parts, and the free AI. When the Path of Building installer opens, press Next until it is done.
+3. Anvil AI opens by itself. Later, open it from your desktop.
+
+All of it is free. Everything together is a download of about 9 to 11 GB, and most of that is the AI. You can say no to the AI: build checks and prices work without it.
+
+Windows may warn you, because this is a small free tool without a paid signature. The code is all here to read. If you are not sure, don't run it.
+
+The AI runs on your own graphics card. Setup picks the model: Gemma 4 E4B (6.6 GB) for most cards, or the smarter Gemma 4 12B (7.7 GB) for cards with 16 GB or more.
+
+## Load your build
+1. Get a build code. On poe.ninja, open your character and copy its Path of Building code. In Path of Building, use Import/Export, Generate, Copy.
+2. In Anvil AI, open My build and press Paste. Then press Check everything. Most builds take 10 to 25 seconds.
+3. Open My gear to see what you wear, and the lists to see what to change.
+
+Anvil AI can't load a character by name. That needs a login from Grinding Gear Games, and they are not taking new apps right now.
+
+## Check prices in the game
+1. In Path of Exile 2, set the display to Windowed Fullscreen.
+2. In Anvil AI, open In game and turn on the window. Turn on live prices too if you want prices for rare items. Read the warning below first.
+3. In the game, point at an item and press Ctrl+D. You can pick Ctrl+Z, F4 or F7 instead.
+4. For a closer price, click a stat to use it or leave it out, change its number, or press Add a stat. Then press Search again.
+5. Press Escape or click outside to close it.
+
+Prices are what sellers ask, not what items sold for.
+
+![The price check, shown with example items](pictures/price-check.png)
+
+**Before you turn on live prices:** they read the trade site through an address that is not in the game maker's public documents. Their [rules](https://www.pathofexile.com/developer/docs) say using such addresses is against their terms. Other price checkers work the same way, but it is your account and your choice. It is off until you turn it on.
+
+## Is it safe?
+- No account, no login, no password. It never asks for your Path of Exile login.
+- No tracking. Your builds, notes and questions stay on your PC. "Delete my data" removes them.
+- It only answers your own PC, not other computers or websites.
+- It never plays for you or buys anything. The in-game window presses the game's own copy key once each time you press yours.
+- It contacts pathofexile.com for the lists behind trade links and for live prices if you turn them on, poe.ninja for prices, poe2wiki.net for item details and pictures, and to pobb.in, pob.codes, poe2db.tw, rentry.co or pastebin.com if you paste their links. Setup downloads the app's parts from the Python package site.
+
+## Good to know
+- Each change is tested alone, so don't add the numbers together.
+- Uniques are tested with middle rolls. Read the item before you buy: some change how a build plays.
+- Links from pobb.in, pob.codes, poe2db.tw, rentry.co and pastebin.com work. For poe.ninja, Maxroll and Mobalytics, copy the build code instead.
+- The tree pictures are read from your own Path of Building. No game art is in this download.
+- The in-game window needs the game in Windowed Fullscreen.
+- Not tested yet: rare flasks and rare charms.
+- After a game patch, update Path of Building first.
+
+## Credits
+Built on [Path of Assistant](https://github.com/ariftahab/path-of-assistant) by Arif Taha Bülbül (MIT licence, see LICENSE). Maths and game data from Path of Building Community. Prices from [poe.ninja](https://poe.ninja). The in-game price check was shaped by how [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2), [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade) and [Sidekick](https://github.com/Sidekick-Poe/Sidekick) work; none of their code is used. Game facts from the [PoE 2 Wiki](https://www.poe2wiki.net) (CC BY-NC-SA 3.0).
+
+This is a fan-made tool. It is not affiliated with or endorsed by Grinding Gear Games.

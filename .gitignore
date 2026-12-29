@@ -1,0 +1,15 @@
+backend/.venv/
+backend/.env
+backend/data/pob_builds/
+backend/data/anvil_memory*
+backend/data/*.db*
+backend/data/app_settings.json
+backend/data/server_port.txt
+backend/data/*.log
+__pycache__/
+backend/data/wiki_mechanics.json
+backend/data/tree_art/
+backend/data/anvil_ingame*
+backend/data/anvil_prices*
+backend/data/trade_price_state*
+backend/data/anvil_model.txt

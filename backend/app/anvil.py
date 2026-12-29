@@ -1,0 +1,949 @@
+"""Anvil AI: check a whole build, rank every change, explain it with a local AI, and remember it.
+
+Path of Building 2 calculates every number. This file ranks them. The AI only puts them in words.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import functools
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import xml.etree.ElementTree as ET
+import zlib
+from collections import Counter
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+
+from app import prices, treemap
+from app.build_check import build_check
+from app.item_upgrades import find_upgrades, score
+from app.pob_details import stored_build_xml
+from app.pob_engine import PobEngine, find_pob2_install, installed_pob2_stamp
+from app.pob_parser import decode_pob_xml, import_pob2_build
+from app.pob_parser import _resolve_raw_code as resolve_code
+from app.tools.trade import build_trade_search_link
+
+DATA = Path(__file__).resolve().parent.parent / "data"
+MEMORY_FILE = DATA / "anvil_memory.json"
+PAGE = Path(__file__).resolve().parent.parent.parent / "ui" / "index.html"
+OLLAMA = os.environ.get("ANVIL_OLLAMA", "http://127.0.0.1:11434")
+
+
+def _picked_model() -> str:
+    """The AI model setup picked for this PC's graphics card."""
+    try:
+        name = (Path(__file__).resolve().parent.parent / "data" / "anvil_model.txt").read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        name = ""
+    return name if name in ("gemma4:e4b", "gemma4:12b") else "gemma4:e4b"
+
+
+MODEL = os.environ.get("ANVIL_MODEL") or _picked_model()
+UNIQUE_FILES = (
+    "amulet", "belt", "body", "boots", "bow", "crossbow", "dagger", "flask", "focus", "gloves", "helmet", "mace",
+    "quiver", "ring", "sceptre", "shield", "spear", "staff", "sword", "talisman", "wand",
+)
+GOALS = {"both": (1.0, 1.0), "damage": (1.0, 0.25), "survive": (0.25, 1.0)}
+RESISTS = ("FireResist", "ColdResist", "LightningResist", "ChaosResist")
+_LOCK = threading.Lock()
+
+
+def _local_only(request: Request) -> None:
+    """Only this PC's own page may use these: no other website, and no other host name."""
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0]
+    origin = request.headers.get("origin")
+    if host not in ("127.0.0.1", "localhost") or (origin and urlparse(origin).hostname not in ("127.0.0.1", "localhost")):
+        raise HTTPException(status_code=403, detail="Only the app on this PC can do that.")
+
+
+router = APIRouter(prefix="/api/anvil", dependencies=[Depends(_local_only)])
+
+
+# ---------------------------------------------------------------- memory: stays on this PC
+def _memory() -> dict[str, Any]:
+    try:
+        data = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {"checks": data.get("checks") or [], "notes": data.get("notes") or []}
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        # Never write over a file that could not be read
+        MEMORY_FILE.replace(MEMORY_FILE.with_name(f"anvil_memory.unreadable-{int(time.time())}.json"))
+    return {"checks": [], "notes": []}
+
+
+def _remember(kind: str, row: dict[str, Any]) -> None:
+    with _LOCK:
+        data = _memory()
+        if kind == "checks":
+            data["checks"] = [c for c in data["checks"] if c.get("id") != row.get("id")]
+        data[kind] = (data[kind] + [{"date": time.strftime("%Y-%m-%d %H:%M"), **row}])[-300:]
+        tmp = MEMORY_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(MEMORY_FILE)
+
+
+# ---------------------------------------------------------------- numbers
+def _num(stats: dict[str, Any], key: str) -> float:
+    try:
+        return float(stats.get(key) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _pct(base: dict[str, Any], new: dict[str, Any], key: str) -> float:
+    return round((_num(new, key) / _num(base, key) - 1) * 100, 1) if _num(base, key) else 0.0
+
+
+def _row(base: dict[str, Any], new: dict[str, Any], dps: str) -> dict[str, Any]:
+    """What a change does: DPS %, survival %, and any resistance that falls under the cap."""
+    lost = [
+        f"{k.replace('Resist', '')} resistance {round(_num(base, k))}% to {round(_num(new, k))}%"
+        for k in RESISTS if _num(new, k) < min(_num(base, k), 75) - 0.5
+    ]
+    return {
+        "dps": _pct(base, new, dps), "ehp": _pct(base, new, "TotalEHP"), "loses": lost,
+        "score": round(score(base, new, dps), 1),
+        "dps_now": round(_num(base, dps)), "dps_after": round(_num(new, dps)),
+        "ehp_now": round(_num(base, "TotalEHP")), "ehp_after": round(_num(new, "TotalEHP")),
+    }
+
+
+# The most a change may cost: (damage %, survival %). Nobody wants "+100% survival, -70% damage"
+_FLOOR = {"both": (-20, -20), "damage": (-1, -35), "survive": (-30, -1)}
+
+
+def _goal_score(row: dict[str, Any], goal: str) -> float:
+    least_d, least_e = _FLOOR.get(goal, _FLOOR["both"])
+    if row.get("dps", 0) < least_d or row.get("ehp", 0) < least_e:
+        return -999.0
+    d, e = GOALS.get(goal, GOALS["both"])
+    return row.get("dps", 0) * d + row.get("ehp", 0) * e - 4 * len(row.get("loses") or [])
+
+
+def _uniques() -> list[tuple[str, str]]:
+    root = find_pob2_install()
+    out = []
+    for name in UNIQUE_FILES if root else ():
+        path = Path(root) / "Data" / "Uniques" / f"{name}.lua"
+        if path.is_file():
+            blocks = re.findall(r"\[\[\s*\n(.*?)\]\]", path.read_text(encoding="utf-8", errors="replace"), re.S)
+            out += [(b.strip().splitlines()[0], "Rarity: UNIQUE\n" + b.strip()) for b in blocks if b.strip()]
+    return out
+
+
+def test_uniques(xml: str) -> dict[str, Any]:
+    """Every unique of the game put into the build, one at a time; the best slot of each."""
+    engine, rows, failed = PobEngine(), [], 0
+    try:
+        listed = _uniques()
+        for name, text in listed:
+            result = engine.compare_item(xml, text)
+            if not result or not result.get("ok"):
+                failed += 1
+                continue
+            base, dps = result.get("base") or {}, str(result.get("dps_stat") or "CombinedDPS")
+            for slot in result.get("slots") or []:
+                stats = slot.get("stats") or {}
+                if slot.get("points"):  # a socket this build has not reached yet
+                    continue
+                worn = str(slot.get("equipped") or "")
+                if stats and not worn.lower().startswith(name.lower()):
+                    rows.append({"name": name, "slot": slot.get("slot"), "replaces": worn, **_row(base, stats, dps)})
+        return {"tested": len(listed) - failed, "failed": failed, "rows": rows}
+    finally:
+        engine.shutdown()
+
+
+def _jewel_mods() -> list[dict[str, Any]]:
+    root = find_pob2_install()
+    path = Path(root) / "Data" / "ModJewel.lua" if root else None
+    out = []
+    if not path or not path.is_file():
+        return out
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        kind = re.search(r'type = "(Prefix|Suffix)"', line)
+        head = line.split("statOrder", 1)[0]
+        keys = re.search(r"weightKey = \{(.*?)\}, weightVal = \{(.*?)\}", line)
+        if not kind or not keys:
+            continue
+        words = [m for m in re.findall(r'"((?:[^"\\]|\\.)*)"', head.split("affix =", 1)[-1])[1:] if m]
+        weights = dict(zip(re.findall(r'"(\w+)"', keys[1]), re.findall(r"\d+", keys[2])))
+        for key, base in (("strjewel", "Ruby"), ("dexjewel", "Emerald"), ("intjewel", "Sapphire")):
+            if weights.get(key, "0") != "0" and words:
+                out.append({"type": kind[1], "base": base, "lines": words})
+    return out
+
+
+def test_jewels(xml: str) -> dict[str, Any]:
+    """The best rare jewel of each base: every mod tried alone, then the best four together."""
+    engine = PobEngine()
+
+    def wear(base: str, lines: list[str]) -> dict[str, Any] | None:
+        text = "\n".join(["Rarity: RARE", "Test Jewel", base, "Implicits: 0", *("{range:0.5}" + x for x in lines)])
+        found = engine.compare_item(xml, text)
+        return found if found and found.get("ok") and found.get("slots") else None
+
+    try:
+        blank = {b: wear(b, []) for b in ("Ruby", "Emerald", "Sapphire")}
+        if not any(blank.values()):
+            return {"tested": 0, "rows": [], "why": "This build has no jewel socket to test."}
+        # Every mod is tried in one socket only: seven sockets would take seven times as long
+        gains: dict[str, list[tuple[float, dict[str, Any]]]] = {b: [] for b in blank}
+        mods = _jewel_mods()
+        for base, empty in blank.items():
+            if not empty:
+                continue
+            own = [m for m in mods if m["base"] == base]
+            open_slots = [s for s in empty["slots"] if not s.get("points")]
+            if not open_slots:
+                continue
+            slot, dps = str(open_slots[0].get("slot")), str(empty.get("dps_stat") or "CombinedDPS")
+            variants = [*(["{range:0.5}" + x for x in m["lines"]] for m in own), []]
+            answer = engine._run_item_op(
+                xml, {"op": "try_mods", "slot": slot, "jewel_base": base, "variants": variants}, 60, "try jewels on")
+            tried = (answer or {}).get("results")
+            if not tried or not tried[-1]:
+                continue
+            for mod, stats in zip(own, tried):
+                gain = score(tried[-1], stats, dps) if stats else 0
+                if gain > 0.1:
+                    gains[base].append((gain, mod))
+        rows = []
+        for base, found in gains.items():
+            found.sort(key=lambda pair: -pair[0])
+            pick = [m for _, m in found if m["type"] == "Prefix"][:2] + [m for _, m in found if m["type"] == "Suffix"][:2]
+            got = wear(base, [x for m in pick for x in m["lines"]]) if pick else None
+            for slot in (got or {}).get("slots") or []:
+                if slot.get("stats") and not slot.get("points"):
+                    rows.append({
+                        "name": f"Rare {base} jewel", "slot": slot.get("slot"), "replaces": slot.get("equipped") or "",
+                        "mods": [x for m in pick for x in m["lines"]],
+                        **_row(got["base"], slot["stats"], str(got.get("dps_stat") or "CombinedDPS")),
+                    })
+        return {"tested": len(mods), "rows": rows}
+    finally:
+        engine.shutdown()
+
+
+def test_anoints(xml: str) -> dict[str, Any]:
+    """Every notable an amulet can be anointed with, put on the worn amulet one at a time."""
+    amulet = _parts_of(xml)["worn"].get("Amulet")
+    if not amulet:
+        return {"tested": 0, "rows": []}
+    lines = [x for x in amulet.splitlines() if x.strip()]
+    now = next((m[1] for x in lines if (m := re.search(r"Allocates (.+)$", x))), "")
+    lines = [x for x in lines if "Allocates " not in x]
+    at = next((i for i, x in enumerate(lines) if x.startswith("Implicits:")), None)
+    if at is None:
+        return {"tested": 0, "rows": [], "why": "The amulet could not be read."}
+    count = int(re.findall(r"\d+", lines[at])[0]) - (1 if now else 0)
+    nodes = {n["name"]: n for n in treemap.anointable()}
+    taken = treemap.taken_names(xml)
+    engine, rows, tested = PobEngine(), [], 0
+    try:
+        for name, node in nodes.items():
+            if name == now or name in taken:
+                continue
+            text = "\n".join([*lines[:at], f"Implicits: {max(0, count) + 1}", "{enchant}Allocates " + name, *lines[at + 1:]])
+            result = engine.compare_item(xml, text)
+            slot = next((s for s in (result or {}).get("slots") or [] if s.get("slot") == "Amulet" and s.get("stats")), None)
+            if not slot:
+                continue
+            tested += 1
+            rows.append({"name": name, "slot": "Amulet", "replaces": now, "recipe": node["recipe"], "effect": node["stats"],
+                         **_row(result["base"], slot["stats"], str(result.get("dps_stat") or "CombinedDPS"))})
+        return {"tested": tested, "rows": rows, "now": now}
+    finally:
+        engine.shutdown()
+
+
+def test_gear(xml: str) -> list[dict[str, Any]]:
+    engine = PobEngine()
+    try:
+        audit = engine.audit_items(xml)
+        if not audit:
+            raise ValueError(engine.last_error or "Path of Building could not check the gear.")
+        found = find_upgrades(audit, functools.partial(engine.try_mods, xml))
+        return [{"base": audit.get("base"), "dps_stat": audit.get("dps_stat")}, *found]
+    finally:
+        engine.shutdown()
+
+
+# ---------------------------------------------------------------- one list, three price levels
+def _best(rows: list[dict[str, Any]], goal: str, key: str, keep: int, least: float = 2.0) -> list[dict[str, Any]]:
+    """The best row of each ``key``, best first."""
+    out: dict[Any, dict[str, Any]] = {}
+    for row in sorted(rows, key=lambda r: -_goal_score(r, goal)):
+        if _goal_score(row, goal) >= least:
+            out.setdefault(row.get(key), row)
+    return list(out.values())[:keep]
+
+
+def assemble(raw: dict[str, Any], goal: str) -> dict[str, Any]:
+    """Free changes, cheap changes and big spends, each ranked for the goal."""
+    free, cheap, big, others = [], [], [], []
+    parts = raw.get("parts") or {}
+    for key, name in (("next_passives_without_loss", "damage"), ("next_passives_for_survival", "survival")):
+        plan = parts.get(key) or {}
+        steps = [s.get("name") for s in plan.get("take_in_this_order") or [] if s.get("name")]
+        gain = plan.get("dps_pct" if name == "damage" else "ehp_pct") or 0
+        if steps and gain >= 1:
+            free.append({
+                "kind": "Passive tree", "do": f"Next {plan.get('points', len(steps))} points for {name}: " + ", then ".join(steps),
+                "dps": plan.get("dps_pct") or 0, "ehp": plan.get("ehp_pct") or 0, "loses": plan.get("gets_worse") or [],
+            })
+    supports = parts.get("supports")
+    for skill in supports if isinstance(supports, list) else []:
+        for swap in (skill.get("swaps") if isinstance(skill.get("swaps"), list) else [])[:1]:
+            mine = str(skill.get("skill")) == raw.get("main_skill")
+            (free if mine else others).append({
+                "kind": "Support gem" if mine else "Support gem, other skill", "do": f"{skill.get('skill')}: swap {swap.get('take_out')} for {swap.get('put_in')}",
+                "dps": swap.get("gain_percent") or 0, "ehp": 0, "loses": [], "skill": skill.get("skill"),
+                "note": f"{swap.get('effects') or ''} This gain is for {skill.get('skill')} only.".strip(),
+            })
+    runes = parts.get("runes")
+    for slot in runes if isinstance(runes, list) else []:
+        for side in ("for_damage", "for_survival"):
+            for r in (slot.get(side) or [])[:1]:
+                cheap.append({
+                    "kind": "Rune or soul core", "do": (
+                        f"{slot.get('slot')}: swap {r['take_out']} for {r.get('put_in')}" if r.get("take_out") not in (None, "", "None")
+                        else f"{slot.get('slot')}: put {r.get('put_in')} in the empty socket"),
+                    "dps": r.get("dps_percent") or 0, "ehp": r.get("ehp_percent") or 0, "loses": [],
+                    "note": ", ".join(r.get("effect") or []) if isinstance(r.get("effect"), list) else str(r.get("effect") or ""),
+                })
+    for up in raw.get("gear") or []:
+        stats = {c["label"]: c for c in up.get("compare") or []}
+        d, e = stats.get("DPS"), stats.get("Effective HP")
+        row = {
+            "kind": "Rare gear", "slot": up.get("pob_slot"), "do": f"{up.get('pob_slot')}: look for a rare to replace {up.get('current')}",
+            "mods": [x for m in up.get("mods") or [] for x in m["lines"]],
+            "dps": round((d["target"] / d["now"] - 1) * 100, 1) if d and d["now"] else 0,
+            "ehp": round((e["target"] / e["now"] - 1) * 100, 1) if e and e["now"] else 0,
+            "loses": [f"{c['label']} {c['now']}% to {c['target']}%" for n, c in stats.items() if n.endswith("res") and c["target"] < min(c["now"], 75)],
+            "spec": up.get("trade_spec"),
+        }
+        cheap.append(row)
+    for j in _best((raw.get("jewels") or {}).get("rows") or [], goal, "name", 2):
+        cheap.append({**j, "kind": "Jewel", "do": f"{j['name']} instead of {j['replaces'] or 'an empty socket'}"})
+    for a in _best((raw.get("anoints") or {}).get("rows") or [], goal, "name", 5, 1.0):
+        cheap.append({**a, "kind": "Anoint", "do": f"Amulet: Anoint {a['name']} instead of {a['replaces'] or 'nothing'}",
+                      "note": "; ".join(a["effect"])})
+    for u in _best((raw.get("uniques") or {}).get("rows") or [], goal, "name", 40):
+        big.append({
+            **u, "kind": "Unique", "do": f"{u['slot']}: {u['name']} instead of {u['replaces'] or 'nothing'}",
+            "spec": {"rarity": "unique", "item_name": u["name"]},
+            "note": "Tested with middle rolls. Read the item first: some uniques change how a build plays.",
+        })
+
+    def rank(rows: list[dict[str, Any]], keep: int) -> list[dict[str, Any]]:
+        rows = [r for r in rows if _goal_score(r, goal) >= 1]
+        return sorted(rows, key=lambda r: -_goal_score(r, goal))[:keep]
+
+    # One unique per slot first, so that one slot does not fill the list
+    seen: Counter[str] = Counter()
+    shown = []
+    for row in rank(big, 40):
+        slot = re.sub(r"\s*\d+$", "", str(row.get("slot")))
+        seen[slot] += 1
+        if seen[slot] <= 2:
+            shown.append(row)
+    lists = {"free": rank(free, 8) + rank(others, 3), "cheap": rank(cheap, 14), "big": shown[:10],
+             "value": rank([r for r in cheap if r["kind"] in ("Anoint", "Rune or soul core")] + big, 80)}
+    for name, rows in lists.items():  # new dicts: the rows are shared with the saved results
+        lists[name] = [
+            {**r, "note": f"Very big number. Try it in Path of Building before you pay or change it: it may need something your build does not do. {r.get('note') or ''}".strip()}
+            if max(r.get("dps") or 0, r.get("ehp") or 0) >= 50 else r for r in rows]
+    return lists
+
+
+def _priced(lists: dict[str, list[dict[str, Any]]], goal: str) -> dict[str, list[dict[str, Any]]]:
+    """What each change costs, where poe.ninja lists it. "value" keeps only changes that have a price."""
+    def cost(row: dict[str, Any]) -> dict[str, Any] | None:
+        if row["kind"] == "Unique":
+            return prices.find(row["name"])
+        if row["kind"] == "Rune or soul core":
+            rune = re.search(r": (?:swap .+ for|put) (.+?)(?: in the empty socket)?$", row["do"])
+            return prices.find(rune[1]) if rune else None
+        if row["kind"] == "Anoint":
+            found = [prices.emotion(w) for w in row["recipe"]]
+            if all(found):
+                total = sum(f["div"] for f in found)
+                return {"div": total, "words": prices.words(total), "few": False, "parts": [f["name"] for f in found]}
+        return None
+
+    out = {}
+    for name, rows in lists.items():
+        out[name] = []
+        for row in rows:
+            price = cost(row)
+            if price:
+                gain = max(0.0, _goal_score(row, goal))
+                row = {**row, "price": {**price, "per": round(gain / max(price["div"], 0.01), 1)}, "gain": round(gain, 1)}
+            if price or name != "value":
+                out[name].append(row)
+    out["value"] = out.get("value", [])[:60]
+    return out
+
+
+def _summary(build: dict[str, Any], base: dict[str, Any], dps: str) -> dict[str, Any]:
+    missing = [f"{k.replace('Resist', '')} resistance is {round(_num(base, k))}%, the cap is 75%"
+               for k in RESISTS if _num(base, k) < 75 and k not in (base.get("IgnoredResists") or ())]
+    for short, name in (("Str", "Strength"), ("Dex", "Dexterity"), ("Int", "Intelligence")):
+        if _num(base, "Req" + short) > _num(base, short):
+            missing.append(f"{name} is {round(_num(base, short))}, but your gear and gems need {round(_num(base, 'Req' + short))}")
+    return {
+        "class": build.get("ascendancy") or build.get("class_name") or "", "level": build.get("level"),
+        "skill": build.get("main_skill") or "", "dps": round(_num(base, dps)), "ehp": round(_num(base, "TotalEHP")),
+        "life": round(_num(base, "Life")), "es": round(_num(base, "EnergyShield")),
+        "res": {k.replace("Resist", ""): round(_num(base, k)) for k in RESISTS}, "missing": missing,
+    }
+
+
+_RAW: dict[str, dict[str, Any]] = {}
+_RUNNING: dict[str, asyncio.Task] = {}
+
+
+def _xml(build_id: str) -> str:
+    # The id becomes a file name: only the 40 letters and digits this app makes are allowed
+    if not re.fullmatch(r"[0-9a-f]{40}", build_id or ""):
+        raise HTTPException(status_code=404, detail="Paste your build first.")
+    text, error = stored_build_xml(build_id)
+    if error or not text:
+        raise HTTPException(status_code=404, detail="Paste your build again: this one is not saved here.")
+    return text
+
+
+async def _raw(build_id: str) -> dict[str, Any]:
+    key = f"{build_id}:{installed_pob2_stamp()}"
+    if key in _RAW:
+        return _RAW[key]
+
+    async def work() -> dict[str, Any]:
+        xml, started = _xml(build_id), time.time()
+        names = ("parts", "gear", "uniques", "jewels", "anoints")
+        results = await asyncio.gather(
+            asyncio.to_thread(build_check, build_id), asyncio.to_thread(test_gear, xml),
+            asyncio.to_thread(test_uniques, xml), asyncio.to_thread(test_jewels, xml), asyncio.to_thread(test_anoints, xml),
+            return_exceptions=True,
+        )
+        out: dict[str, Any] = {"not_checked": []}
+        for name, result in zip(names, results):
+            if isinstance(result, BaseException):
+                out["not_checked"].append(f"{name}: {result}"[:200])
+            else:
+                out[name] = result
+        for name, part in (out.get("parts") or {}).items():
+            if isinstance(part, dict) and part.get("not_measured"):
+                out["not_checked"].append(f"{name.replace('_', ' ')}: {part['not_measured']}"[:200])
+        head = (out.pop("gear", None) or [{}])
+        out["base"], out["dps_stat"], out["gear"] = head[0].get("base") or {}, head[0].get("dps_stat") or "CombinedDPS", head[1:]
+        out["main_skill"] = _groups(xml)[1]
+        out["seconds"] = round(time.time() - started, 1)
+        if out["base"]:
+            _RAW[key] = out
+        return out
+
+    task = _RUNNING.get(key)
+    if not task:
+        task = _RUNNING[key] = asyncio.create_task(work())
+        task.add_done_callback(lambda _t: _RUNNING.pop(key, None))
+    return await asyncio.shield(task)
+
+
+# ---------------------------------------------------------------- the page's requests
+class LoadRequest(BaseModel):
+    code: str = Field(..., min_length=10, max_length=2_000_000)
+    skill_group: int | None = Field(None, ge=1, le=60)
+
+
+class CheckRequest(BaseModel):
+    id: str
+    goal: str = "both"
+
+
+class ItemRequest(BaseModel):
+    id: str
+    text: str = Field(..., min_length=10, max_length=20_000)
+
+
+class CompareRequest(BaseModel):
+    id: str
+    other: str = Field(..., min_length=10, max_length=2_000_000)
+
+
+class LinkRequest(BaseModel):
+    spec: dict[str, Any]
+    max_price: float | None = Field(None, gt=0)
+    currency: str = "exalted"
+
+
+class NoteRequest(BaseModel):
+    id: str = ""
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
+class ChatRequest(BaseModel):
+    id: str = ""
+    goal: str = "both"
+    text: str = Field(..., min_length=1, max_length=20_000)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=40)
+
+
+class ImageRequest(BaseModel):
+    image: str = Field(..., max_length=14_000_000)
+
+
+def _why_not(code: str, reason: str) -> str:
+    """Why a pasted build could not be read, in plain words."""
+    if any(s in reason for s in ("link", "copy the build code", "Copy the build code", "did not answer")):
+        return reason
+    if "/" in code[:60] and "." in code[:60]:
+        return "That link did not lead to a build code. Open it, copy the build code, and paste that here."
+    return "That build code could not be read. In Path of Building: Import/Export, Generate, Copy. Then paste all of it."
+
+
+async def _load(code: str, skill_group: int | None = None) -> dict[str, Any]:
+    try:
+        if skill_group:
+            raw, _source = await resolve_code(code)
+            root = ET.fromstring(decode_pob_xml(raw))
+            head = root.find("Build")
+            if head is not None:
+                head.set("mainSocketGroup", str(skill_group))
+            code = base64.urlsafe_b64encode(zlib.compress(ET.tostring(root))).decode()
+        return await import_pob2_build(code.strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=_why_not(code, str(exc))) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="That build code could not be read. Copy it again from Path of Building.") from exc
+
+
+@router.get("/status")
+async def status() -> dict[str, Any]:
+    models: list[str] = []
+    try:
+        async with httpx.AsyncClient(timeout=2) as client:
+            models = [m["name"] for m in (await client.get(f"{OLLAMA}/api/tags")).json().get("models", [])]
+    except Exception:
+        pass
+    exe = shutil.which("ollama") or str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe")
+    return {
+        "pob": bool(find_pob2_install()), "ollama": bool(models), "ollama_installed": Path(exe).is_file(),
+        "model": MODEL, "model_ready": MODEL in models,
+    }
+
+
+@router.post("/start-ai")
+async def start_ai() -> dict[str, Any]:
+    exe = shutil.which("ollama") or str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe")
+    if not (await status())["ollama"] and Path(exe).is_file():
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, **flags)
+        for _ in range(20):
+            await asyncio.sleep(0.5)
+            if (await status())["ollama"]:
+                break
+    return await status()
+
+
+@router.post("/load")
+async def load(req: LoadRequest) -> dict[str, Any]:
+    build = await _load(req.code, req.skill_group)
+    build_id = Path(str(build["pob_xml_path"])).stem
+    return {"id": build_id, "title": build.get("title"), "class": build.get("ascendancy") or build.get("class_name"),
+            "level": build.get("level"), "skill": build.get("main_skill"), "groups": _groups(_xml(build_id))[0]}
+
+
+_TAG = re.compile(r"\{([a-z]+)(?::([^}]*))?\}")
+_HIDE = re.compile(r"^(Unique ID|LevelReq|Implicits|Item Level|Quality|Sockets|Rune|Variant|Selected Variant|Crafted|Prefix|Suffix|Source|League|"
+                   r"Armour|ArmourBasePercentile|Evasion|EvasionBasePercentile|Energy Shield|EnergyShieldBasePercentile|Ward|WardBasePercentile|"
+                   r"Spirit|Radius|Limited to|Has Alt Variant|Catalyst|CatalystQuality|Requires .*|Talisman Tier|Charm Slots): ?")
+
+
+def item_card(text: str) -> dict[str, Any]:
+    """One worn item, as the game would show it."""
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    rarity = lines[0].split(":", 1)[1].strip().lower() if lines and lines[0].startswith("Rarity:") else ""
+    named = rarity in ("rare", "unique", "relic")
+    name, base = (lines[1:3] + ["", ""])[:2] if named else ((lines[1:2] + [""])[0], "")
+    facts = {k: v.strip() for x in lines if ":" in x for k, v in [x.split(":", 1)]}
+    at = next((i for i, x in enumerate(lines) if x.startswith("Implicits:")), None)
+    count = int((re.findall(r"\d+", lines[at]) or ["0"])[0]) if at is not None else 0
+    body = lines[at + 1:] if at is not None else [x for x in lines[3 if named else 2:] if not _HIDE.match(x)]
+    top, mods, state = [], [], []
+    for i, line in enumerate(body):
+        tags = dict(_TAG.findall(line))
+        words = _TAG.sub("", line).strip()
+        if "range" in tags:
+            share = float(tags["range"] or 0.5)
+            words = re.sub(r"\((-?[\d.]+)-(-?[\d.]+)\)", lambda m: f"{float(m[1]) + (float(m[2]) - float(m[1])) * share:.{1 if '.' in m[1] + m[2] else 0}f}", words)
+        if words in ("Corrupted", "Mirrored", "Sanctified", "Unidentified", "Twice Corrupted"):
+            state.append(words)
+        elif words:
+            kind = next((k for k in ("rune", "enchant", "desecrated", "fractured", "crafted") if k in tags), "")
+            (top if i < count else mods).append({"text": words, "kind": kind})
+    return {"name": name, "base": base, "rarity": rarity, "top": top, "mods": mods, "state": state,
+            "quality": (re.findall(r"\d+", facts.get("Quality", "")) or [""])[0], "level": facts.get("Item Level", ""),
+            "runes": [v for x in lines if x.startswith("Rune:") and (v := x[5:].strip()) != "None"]}
+
+
+def gear_of(xml: str) -> dict[str, Any]:
+    root = ET.fromstring(xml)
+    worn = _parts_of(xml)["worn"]
+    items = {i.get("id"): (i.text or "").strip() for i in root.iter("Item")}
+    tree = root.find("Tree")
+    specs = tree.findall("Spec") if tree is not None else []
+    chosen = int((tree.get("activeSpec") if tree is not None else None) or 1)
+    spec = specs[min(chosen, len(specs)) - 1] if specs else None
+    taken = set((spec.get("nodes") or "").split(",")) if spec is not None else set()
+    jewels = [items[s.get("itemId")] for s in (spec.iter("Socket") if spec is not None else [])
+              if items.get(s.get("itemId")) and s.get("nodeId") in taken]
+    skills = root.find("Skills")
+    sets = skills.findall("SkillSet") if skills is not None else []
+    active = next((s for s in sets if s.get("id") == skills.get("activeSkillSet")), sets[0] if sets else skills)
+    groups = []
+    for group in active.findall("Skill") if active is not None else []:
+        gems = [{"name": g.get("nameSpec"), "level": g.get("level"), "quality": g.get("quality") or "0", "support": "Support" in (g.get("gemId") or "")}
+                for g in group.findall("Gem") if g.get("nameSpec") and g.get("enabled") != "false"]
+        if gems and group.get("enabled") != "false":
+            groups.append(gems)
+    return {"worn": {slot: item_card(text) for slot, text in worn.items() if not slot.startswith("Jewel ")},
+            "jewels": [item_card(j) for j in jewels], "skills": groups}
+
+
+@router.post("/gear")
+async def gear(req: CheckRequest) -> dict[str, Any]:
+    return await asyncio.to_thread(gear_of, _xml(req.id))
+
+
+def _groups(xml: str) -> tuple[list[dict[str, Any]], str]:
+    """The skill groups of a build, and the name of the one Path of Building calculates."""
+    groups, root = [], ET.fromstring(xml)
+    head = root.find("Build")
+    chosen = int((head.get("mainSocketGroup") if head is not None else None) or 1)
+    skills = root.find("Skills")
+    sets = skills.findall("SkillSet") if skills is not None else []
+    active = next((s for s in sets if s.get("id") == skills.get("activeSkillSet")), sets[0] if sets else skills)
+    for n, group in enumerate(active.findall("Skill") if active is not None else [], 1):
+        gems = [g.get("nameSpec") for g in group.findall("Gem") if g.get("nameSpec")]
+        if gems and group.get("enabled") != "false":
+            groups.append({"group": n, "name": gems[0], "chosen": n == chosen})
+    return groups, next((g["name"] for g in groups if g["chosen"]), "")
+
+
+@router.post("/check")
+async def check(req: CheckRequest) -> dict[str, Any]:
+    if not find_pob2_install():
+        raise HTTPException(status_code=503, detail="Install Path of Building for PoE 2 first. It does all the maths.")
+    raw = await _raw(req.id)
+    if not raw["base"]:
+        raise HTTPException(status_code=502, detail="Path of Building could not calculate this build. " + "; ".join(raw["not_checked"]))
+    root = ET.fromstring(_xml(req.id)).find("Build")
+    build = {"ascendancy": root.get("ascendClassName"), "class_name": root.get("className"), "level": root.get("level"), "main_skill": raw.get("main_skill")}
+    await prices.refresh()
+    you, lists = _summary(build, raw["base"], raw["dps_stat"]), _priced(assemble(raw, req.goal), req.goal)
+    from app import ingame
+
+    ingame.use_build(req.id)
+    past = [c for c in _memory()["checks"] if c.get("class") == you["class"] and c.get("id") != req.id]
+    top = [r["do"] for r in (lists["free"] + lists["cheap"] + lists["big"])[:3]]
+    _remember("checks", {"id": req.id, "class": you["class"], "level": you["level"], "dps": you["dps"], "ehp": you["ehp"], "top": top})
+    return {
+        "you": you, **lists, "last_time": past[-1] if past else None, "not_checked": raw["not_checked"], "seconds": raw["seconds"],
+        "tested": {"uniques": (raw.get("uniques") or {}).get("tested", 0), "jewel mods": (raw.get("jewels") or {}).get("tested", 0),
+                   "anoints": (raw.get("anoints") or {}).get("tested", 0)},
+    }
+
+
+@router.post("/item")
+async def item(req: ItemRequest) -> dict[str, Any]:
+    xml, engine = _xml(req.id), PobEngine()
+    try:
+        result = await asyncio.to_thread(engine.compare_item, xml, req.text.strip())
+        if not result or not result.get("ok"):
+            raise HTTPException(status_code=400, detail="That item could not be read. In the game, point at it, press Ctrl+C and paste all of it here.")
+    finally:
+        await asyncio.to_thread(engine.shutdown)
+    base, dps = result.get("base") or {}, str(result.get("dps_stat") or "CombinedDPS")
+    rows = [{"slot": s.get("slot"), "replaces": s.get("equipped") or "nothing", **_row(base, s.get("stats") or {}, dps),
+             **({"note": f"Needs {s['points']} more passive points to reach this socket."} if s.get("points") else {})}
+            for s in result.get("slots") or [] if s.get("stats")]
+    rows.sort(key=lambda r: -r["score"])
+    if not rows:
+        return {"item": result.get("item"), "rows": [], "verdict": "This build cannot wear it."}
+    best = rows[0]
+    word = "Better" if best["score"] >= 1 else "Worse" if best["score"] <= -1 else "About the same"
+    return {"item": result.get("item"), "rows": rows,
+            "verdict": f"{word} than {best['replaces']}: {best['dps']:+}% damage, {best['ehp']:+}% survival."}
+
+
+def _parts_of(xml: str) -> dict[str, Any]:
+    root = ET.fromstring(xml)
+    items = {i.get("id"): (i.text or "").strip() for i in root.iter("Item")}
+    holder = root.find("Items")
+    sets = holder.findall("ItemSet") if holder is not None else []
+    active = next((s for s in sets if s.get("id") == holder.get("activeItemSet")), sets[0] if sets else holder)
+    worn = {s.get("name"): items.get(s.get("itemId")) for s in (active.findall("Slot") if active is not None else []) if items.get(s.get("itemId"))}
+    return {"worn": worn, "gems": {g.get("nameSpec") for g in root.iter("Gem") if g.get("nameSpec") and g.get("enabled") != "false"}}
+
+
+@router.post("/compare")
+async def compare(req: CompareRequest) -> dict[str, Any]:
+    other = await _load(req.other)
+    mine_xml, their_xml = _xml(req.id), _xml(Path(str(other["pob_xml_path"])).stem)
+    mine, theirs = _parts_of(mine_xml), _parts_of(their_xml)
+
+    def work() -> dict[str, Any]:
+        engine, rows = PobEngine(), []
+        try:
+            stats = []
+            for xml in (mine_xml, their_xml):
+                audit = engine.audit_items(xml) or {}
+                base = audit.get("base") or {}
+                stats.append({"dps": round(_num(base, str(audit.get("dps_stat") or "CombinedDPS"))), "ehp": round(_num(base, "TotalEHP"))})
+            for slot, text in theirs["worn"].items():
+                result = engine.compare_item(mine_xml, text)
+                for s in (result or {}).get("slots") or []:
+                    if s.get("stats") and not s.get("points"):
+                        name = str(result.get("item") or text.splitlines()[1])
+                        rows.append({"name": name, "slot": s.get("slot"), "replaces": s.get("equipped") or "nothing",
+                                     **_row(result["base"], s["stats"], str(result.get("dps_stat") or "CombinedDPS"))})
+            return {"stats": stats, "rows": rows}
+        finally:
+            engine.shutdown()
+
+    done = await asyncio.to_thread(work)
+    return {
+        "title": other.get("title"), "you": done["stats"][0], "them": done["stats"][1],
+        "their_gear_on_you": _best(done["rows"], "both", "name", 8, 1.0),
+        "gems_they_use": sorted(theirs["gems"] - mine["gems"])[:30],
+    }
+
+
+@router.post("/link")
+async def link(req: LinkRequest) -> dict[str, Any]:
+    allowed = {"category", "rarity", "max_level", "stats", "min_matches", "roll_share", "item_name", "base_type"}
+    spec = {k: v for k, v in req.spec.items() if k in allowed}
+    if req.max_price:
+        spec.update(max_price=req.max_price, price_currency=req.currency)
+    found = await build_trade_search_link(spec)
+    if not found.get("url"):
+        raise HTTPException(status_code=502, detail=str(found.get("message") or found.get("error") or "No trade link could be made."))
+    return {"url": found["url"], "league": found.get("league"), "left_out": found.get("unresolved") or []}
+
+
+@router.get("/prices")
+async def price_bar() -> dict[str, Any]:
+    await prices.refresh()
+    return prices.top()
+
+
+@router.get("/memory")
+async def memory() -> dict[str, Any]:
+    return _memory()
+
+
+@router.post("/note")
+async def note(req: NoteRequest) -> dict[str, Any]:
+    _remember("notes", {"build": req.id, "text": req.text.strip()})
+    return {"saved": True}
+
+
+async def _ask(messages: list[dict[str, Any]], limit: int = 500) -> str:
+    await start_ai()
+    try:
+        async with httpx.AsyncClient(timeout=120) as client:
+            answer = await client.post(f"{OLLAMA}/api/chat", json={
+                "model": MODEL, "stream": False, "think": False, "messages": messages,
+                "options": {"temperature": 0, "num_ctx": 12288, "num_predict": limit},
+            })
+            answer.raise_for_status()
+            return str(answer.json()["message"]["content"]).strip()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="The local AI is not ready. The check above still works without it.") from exc
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{4,}", text.lower())}
+
+
+def _facts(result: dict[str, Any]) -> str:
+    def line(r: dict[str, Any]) -> str:
+        mods = " Mods to look for: " + "; ".join(r["mods"]) + "." if r.get("mods") else ""
+        lost = " Loses: " + ", ".join(r["loses"]) + "." if r.get("loses") else ""
+        return f"- {r['kind']}. {r['do']}. Damage {r['dps']:+}%, survival {r['ehp']:+}%.{mods}{lost}"
+    you = result["you"]
+    out = [f"BUILD: {you['class']} level {you['level']}, main skill {you['skill']}. Damage {you['dps']}, survival {you['ehp']}, life {you['life']}, "
+           f"energy shield {you['es']}, resistances {you['res']}.", "PROBLEMS: " + ("; ".join(you["missing"]) or "no resistance or attribute problems found")]
+    for key, title in (("free", "FREE OR NEARLY FREE CHANGES"), ("cheap", "CHEAPER ITEMS"), ("big", "BIG SPENDS")):
+        out += [f"{title}, best first:", *([line(r) for r in result[key][:6]] or ["- nothing better found"])]
+    order = sorted((r for k in ("free", "cheap") for r in result[k] if "other skill" not in r["kind"]), key=lambda r: -(r["dps"] + r["ehp"]))
+    if order:
+        if you["missing"]:
+            out.append("FIX BEFORE ANYTHING ELSE: " + "; ".join(you["missing"]) + ".")
+        out.append(f"BEST FIRST STEPS: 1. {result['free'][0]['do'] if result['free'] else 'no free change found'}. 2. {order[0]['do']}.")
+    named = " ".join(r["do"] for k in ("free", "cheap", "big") for r in result[k])
+    fine = [s for s in ("Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring 1", "Ring 2") if s + ":" not in named]
+    if fine:
+        out.append("KEEP FOR NOW, nothing clearly better was found for: " + ", ".join(fine))
+    return "\n".join(out)
+
+
+@router.post("/chat")
+async def chat(req: ChatRequest) -> dict[str, Any]:
+    text = req.text.strip()
+    if req.id and re.search(r"^(Item Class|Rarity):", text, re.M):
+        tested = await item(ItemRequest(id=req.id, text=text))
+        return {"answer": f"{tested['item']}. {tested['verdict']}", "rows": tested["rows"], "from": "Path of Building"}
+    if re.search(r"\b(worth|sell|price|cost)\b", text, re.I):
+        return {"answer": "I don't know live prices. Press the trade button next to an item to see what similar ones sell for.", "from": "Anvil AI"}
+    facts = _facts(await check(CheckRequest(id=req.id, goal=req.goal))) if req.id else "No build is loaded yet."
+    asked = _words(text)
+    notes = sorted(_memory()["notes"], key=lambda n: (len(asked & _words(n["text"])), n["date"]), reverse=True)[:6]
+    system = (
+        "You are Anvil AI, a friendly Path of Exile 2 build helper. Answer in short plain words, five sentences at most. "
+        "Use only the RESULTS and NOTES below. Copy names and numbers exactly. Never add up gains: each was tested alone. "
+        "Never state game facts, prices or item effects that are not below. If the answer is not below, say you do not know and "
+        "suggest pasting the item or the other build so it can be tested.\n\nRESULTS\n" + facts
+        + "\n\nNOTES THE PLAYER SAVED\n" + ("\n".join(f"- {n['date'][:10]}: {n['text']}" for n in notes) or "- none")
+    )
+    past = [{"role": m["role"], "content": str(m.get("content", ""))[:1500]} for m in req.history[-6:] if m.get("role") in ("user", "assistant")]
+    answer = await _ask([{"role": "system", "content": system}, *past, {"role": "user", "content": text}])
+    known = set(re.findall(r"\d+(?:\.\d+)?", (facts + text + system).replace(",", "")))
+    odd = sorted({n for n in re.findall(r"\d+(?:\.\d+)?", answer.replace(",", "")) if n not in known and float(n) > 10})
+    return {"answer": answer or "I don't know.", "from": MODEL,
+            "warning": f"Check these numbers, they are not in the results: {', '.join(odd)}" if odd else None}
+
+
+@router.post("/read-image")
+async def read_image(req: ImageRequest) -> dict[str, Any]:
+    data = req.image.split(",", 1)[-1]
+    text = await _ask([{"role": "user", "images": [data], "content":
+        "Copy every line of text on this game item exactly, one per line, starting with 'Rarity: ' and the rarity if you can tell. Nothing else."}], 700)
+    return {"text": re.sub(r"^```\w*\n?|```$", "", text).strip()}
+
+
+@router.post("/forget")
+async def forget() -> dict[str, Any]:
+    """Delete my data: saved checks, notes and builds. Only files this app made."""
+    from app import pob_parser
+
+    with _LOCK:
+        gone = 0
+        for path in [MEMORY_FILE, *DATA.glob("anvil_memory.*"), *pob_parser.BUILD_XML_CACHE_DIR.glob("*.xml")]:
+            if path.is_file():
+                path.unlink()
+                gone += 1
+    _RAW.clear()
+    _PLANS.clear()
+    return {"deleted": gone}
+
+
+@router.get("/report")
+async def report() -> dict[str, Any]:
+    """Text for a bug report. Nothing is sent: the player reads it, copies it and decides."""
+    state = await status()
+    return {"text": "\n".join([
+        "Anvil AI bug report", f"Windows: {sys.getwindowsversion().build if sys.platform == 'win32' else sys.platform}",
+        f"Path of Building found: {state['pob']} ({installed_pob2_stamp()[-60:] if state['pob'] else 'none'})".replace(str(Path.home()), "~"),
+        f"Local AI: running {state['ollama']}, model ready {state['model_ready']}", "What I did:", "What went wrong:",
+    ])}
+
+
+# ---------------------------------------------------------------- the passive tree map
+class TreeRequest(BaseModel):
+    id: str = Field(..., pattern=r"^[0-9a-f]{40}$")
+
+
+class PlanRequest(TreeRequest):
+    mode: str = Field("next", pattern="^(next|respec)$")
+    goal: str = Field("no_loss", pattern="^(no_loss|dps|ehp)$")
+    points: int = Field(5, ge=1, le=15)
+
+
+_PLANS: dict[tuple[Any, ...], dict[str, Any]] = {}
+_PLAN_SLOTS = asyncio.Semaphore(3)  # each plan runs its own Path of Building; more at once finds worse plans
+
+
+async def _tree_job(work: Any, *args: Any) -> Any:
+    try:
+        return await asyncio.to_thread(work, *args)
+    except treemap.NoTree as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/tree.js")
+async def tree_script() -> FileResponse:
+    return FileResponse(PAGE.with_name("tree.js"), media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/tree")
+async def tree(cls: str = "", asc: str = "") -> dict[str, Any]:
+    return await _tree_job(treemap.layout, cls[:40], asc[:40])
+
+
+@router.get("/tree-art/{name}")
+async def tree_art(name: str) -> FileResponse:
+    return FileResponse(await _tree_job(treemap.picture, name), media_type="image/webp", headers={"Cache-Control": "max-age=86400"})
+
+
+@router.post("/tree-mine")
+async def tree_mine(req: TreeRequest) -> dict[str, Any]:
+    key = (req.id, installed_pob2_stamp(), "mine")
+    if key not in _PLANS:
+        xml = _xml(req.id)
+        head = ET.fromstring(xml).find("Build")
+        found = await _tree_job(treemap.mine, xml)
+        _PLANS[key] = {"class": head.get("className"), "ascendancy": head.get("ascendClassName"), **found}
+    return _PLANS[key]
+
+
+@router.post("/tree-plan")
+async def tree_plan(req: PlanRequest) -> dict[str, Any]:
+    key = (req.id, installed_pob2_stamp(), req.mode, req.goal, req.points)
+    if key not in _PLANS:
+        xml = _xml(req.id)
+        async with _PLAN_SLOTS:
+            if key not in _PLANS:
+                found = await _tree_job(treemap.plan, xml, req.mode, req.goal, req.points)
+                if not found["ok"]:
+                    return found
+                _PLANS[key] = found
+    return _PLANS[key]
+
+
+async def only_anvil(request: Request, call_next):  # type: ignore[no-untyped-def]
+    """The first app's other addresses are closed: some start AI tools that may run commands on this PC."""
+    path = request.url.path
+    if path == "/" or path == "/api/health" or path.startswith("/api/anvil/"):
+        host = (request.headers.get("host") or "").rsplit(":", 1)[0]
+        if host in ("127.0.0.1", "localhost"):
+            answer = await call_next(request)
+            answer.headers["X-Frame-Options"] = "DENY"
+            answer.headers["X-Content-Type-Options"] = "nosniff"
+            answer.headers["Referrer-Policy"] = "no-referrer"
+            answer.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+            return answer
+    return JSONResponse({"detail": "Not part of Anvil AI."}, status_code=404)
+
+
+async def page() -> FileResponse:
+    return FileResponse(str(PAGE), headers={"Cache-Control": "no-cache"})
