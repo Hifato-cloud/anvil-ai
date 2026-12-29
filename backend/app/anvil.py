@@ -166,7 +166,7 @@ def test_uniques(xml: str) -> dict[str, Any]:
                     continue
                 worn = str(slot.get("equipped") or "")
                 if stats and not worn.lower().startswith(name.lower()):
-                    rows.append({"name": name, "slot": slot.get("slot"), "replaces": worn, **_row(base, stats, dps)})
+                    rows.append({"name": name, "slot": slot.get("slot"), "replaces": worn, "res": round(sum(_num(stats, k + "Total") - _num(base, k + "Total") for k in RESISTS[:3])), **_row(base, stats, dps)})
         return {"tested": len(listed) - failed, "failed": failed, "rows": rows}
     finally:
         engine.shutdown()
@@ -1010,34 +1010,47 @@ def _uses(build_id: str, question: str) -> str:
 _TOP: dict[str, Any] = {}
 
 
+_SETS = asyncio.Semaphore(1)  # each search runs several copies of Path of Building
+
+
+def _find_set(xml: str, raw: dict[str, Any], uniques: dict[str, str], goal: str, most: float | None) -> dict[str, Any] | None:
+    got = ceiling.best_set(xml, raw, uniques, GOALS.get(goal, GOALS["both"]), _FLOOR.get(goal, _FLOOR["both"]), _row, most)
+    if got:
+        before, after = got.pop("sheets")
+        safe = lambda s: {name for name, key in AVOID if _num(s, key + "AvoidChance") >= 100} | {name for name, key in ALSO if s.get(key)}
+        got["immune_lost"] = sorted(safe(before) - safe(after))
+    return got
+
+
+async def _best_sets(build_id: str, wanted: list[tuple[str, float | None]], again: bool = False) -> list[dict[str, Any] | None]:
+    """The best whole set for each goal and budget. Kept for the day, because prices move."""
+    names = [f"set:{time.strftime('%Y-%m-%d')}:{goal}:{most}:{build_id}:{installed_pob2_stamp()}" for goal, most in wanted]
+    async with _SETS:
+        for name in names:
+            if again:
+                _TOP.pop(name, None)
+            elif name not in _TOP and (kept := await asyncio.to_thread(store.get, name)):
+                _TOP[name] = kept
+        todo = [(name, want) for name, want in zip(names, wanted) if name not in _TOP]
+        if todo:
+            raw, xml, uniques = await _raw(build_id), _xml(build_id), dict(_uniques())
+            await prices.refresh()
+            for (name, _), got in zip(todo, await asyncio.gather(*(asyncio.to_thread(_find_set, xml, raw, uniques, *want) for _, want in todo))):
+                if got:
+                    _TOP[name] = got
+                    await asyncio.to_thread(store.put, name, got)
+    return [_TOP.get(name) for name in names]
+
+
 async def _set_for(build_id: str, goal: str, most: float) -> str:
-    """The best set of priced items for a budget, worn together. Two ways of choosing are tried, the better one is kept."""
-    key = f"{build_id}:{installed_pob2_stamp()}:{goal}:{most}"
-    if key not in _TOP:
-        raw, xml, uniques = await _raw(build_id), _xml(build_id), dict(_uniques())
-        got = [g for g in await asyncio.gather(*(asyncio.to_thread(ceiling.reach, xml, raw, uniques, lambda r: _goal_score(r, goal), _row, most, way) for way in (False, True))) if g]
-        best = max(got, key=lambda r: _goal_score(r, goal), default=None)
-        _TOP[key] = ceiling.words(f"BEST SET FOR {most:g} DIVINES, worn together", best) if best and len(best["took"]) > 1 else ""
-    return _TOP[key]
+    """The best set of priced items for a budget, worn together, in words for the chat."""
+    best = (await _best_sets(build_id, [(goal, most)]))[0]
+    return ceiling.words(f"BEST SET FOR {most:g} DIVINES, worn together", best) if best and len(best["took"]) > 1 else ""
 
 
 async def _ceiling(build_id: str, again: bool = False) -> dict[str, Any]:
     """The best set of gear for damage and for survival, each worn and measured together."""
-    key = f"{build_id}:{installed_pob2_stamp()}"
-    if again:
-        _TOP.pop(key, None)
-    if not again and key not in _TOP and (kept := await asyncio.to_thread(store.get, f"ceiling:{time.strftime('%Y-%m-%d')}:{key}")):
-        _TOP[key] = kept
-    if key not in _TOP:
-        raw, xml, uniques = await _raw(build_id), _xml(build_id), dict(_uniques())
-        most = [asyncio.to_thread(ceiling.reach, xml, raw, uniques, lambda r, g=g: _goal_score(r, g), _row) for g in ("damage", "survive")]
-        got = await asyncio.gather(*most)
-        said = {"damage": got[0], "survive": got[1]}
-        if not all(got):
-            return said
-        _TOP[key] = said
-        await asyncio.to_thread(store.put, f"ceiling:{time.strftime('%Y-%m-%d')}:{key}", said)
-    return _TOP[key]
+    return dict(zip(("damage", "survive"), await _best_sets(build_id, [("damage", None), ("survive", None)], again)))
 
 
 def _ceiling_words(top: dict[str, Any]) -> str:
@@ -1049,11 +1062,32 @@ class BuildRequest(BaseModel):
     again: bool = False
 
 
+class SetRequest(BaseModel):
+    id: str = Field(max_length=64)
+    goal: str = "both"
+    most: float = Field(gt=0, le=1_000_000)
+    again: bool = False
+
+
+def _set_card(goal: str, got: dict[str, Any] | None) -> dict[str, Any]:
+    got = got or {}
+    return {"goal": goal, **got, "cost": ceiling.cost(got) if got else "", "took": [{**t, "price": prices.words(t["div"]) if t["div"] else ""} for t in got.get("took") or []]}
+
+
 @router.post("/ceiling")
 async def ceiling_page(req: BuildRequest) -> dict[str, Any]:
     top = await _ceiling(req.id, req.again)
-    return {"note": ceiling.NOTE, "sets": [{"goal": g, **(top[g] or {}), "cost": ceiling.cost(top[g]) if top[g] else "",
-            "took": [{**t, "price": prices.words(t["div"]) if t["div"] else ""} for t in (top[g] or {}).get("took") or []]} for g in ("damage", "survive")]}
+    return {"note": ceiling.NOTE, "sets": [_set_card(g, top[g]) for g in ("damage", "survive")]}
+
+
+@router.post("/best-set")
+async def best_set(req: SetRequest) -> dict[str, Any]:
+    """The best whole set this player can buy with their limit."""
+    goal = req.goal if req.goal in GOALS else "both"
+    got = (await _best_sets(req.id, [(goal, round(req.most, 2))], req.again))[0]
+    if not got:
+        raise HTTPException(status_code=502, detail="Path of Building could not test sets for this build. Try again.")
+    return {"note": ceiling.NOTE, "set": _set_card(goal, got)}
 
 
 @router.post("/chat")

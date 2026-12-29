@@ -10,6 +10,7 @@ This is version 0.2, a test version.
 
 ## What you get
 - **Four tabs:** Free (what you can do now), Budget (type your limit), Big spends (no limit), and Ceiling (the most your build can do, and what it costs).
+- **Best full set:** in Budget, press "Find my best full set". It builds many whole sets of uniques and an anoint inside your limit, brings resistances as close to 75% as it can, and shows what to put in, what to take out, the price, and DPS and EHP before and after.
 - **My gear:** your DPS, EHP, resistances, crit chance and what you are immune to, with everything your build wears.
 - **In-game window:** point at an item and press Ctrl+D. It shows if the item is better for your build and, if you turn live prices on, what others ask for it. The price comes first, and you can add or remove stats.
 - **Anoints:** every anoint is tried on your amulet, with what the liquid emotions cost.
