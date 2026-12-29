@@ -1210,6 +1210,11 @@ async def _tree_job(work: Any, *args: Any) -> Any:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.get("/cinzel.ttf")
+async def heading_font() -> FileResponse:
+    return FileResponse(PAGE.parent / "fonts" / "Cinzel.ttf", media_type="font/ttf", headers={"Cache-Control": "max-age=604800"})
+
+
 @router.get("/tree.js")
 async def tree_script() -> FileResponse:
     return FileResponse(PAGE.with_name("tree.js"), media_type="text/javascript", headers={"Cache-Control": "no-cache"})

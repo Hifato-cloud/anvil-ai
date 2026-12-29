@@ -107,6 +107,6 @@ Prices are what sellers ask, not what items sold for.
 - After a game patch, update Path of Building first.
 
 ## Credits
-Built on [Path of Assistant](https://github.com/ariftahab/path-of-assistant) by Arif Taha Bülbül (MIT licence, see LICENSE). Maths and game data from Path of Building Community. Prices from [poe.ninja](https://poe.ninja). The in-game price check was shaped by how [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2), [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade) and [Sidekick](https://github.com/Sidekick-Poe/Sidekick) work; none of their code is used. Game facts from the [PoE 2 Wiki](https://www.poe2wiki.net) (CC BY-NC-SA 3.0).
+Built on [Path of Assistant](https://github.com/ariftahab/path-of-assistant) by Arif Taha Bülbül (MIT licence, see LICENSE). Heading font: Cinzel by The Cinzel Project Authors (Open Font License, see ui/fonts/OFL.txt). Maths and game data from Path of Building Community. Prices from [poe.ninja](https://poe.ninja). The in-game price check was shaped by how [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2), [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade) and [Sidekick](https://github.com/Sidekick-Poe/Sidekick) work; none of their code is used. Game facts from the [PoE 2 Wiki](https://www.poe2wiki.net) (CC BY-NC-SA 3.0).
 
 This is a fan-made tool. It is not affiliated with or endorsed by Grinding Gear Games.
