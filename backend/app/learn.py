@@ -326,3 +326,80 @@ def learn(mine: str, theirs: str, level: int, worth: Callable[[Row], float], mea
         "tree": {k: tree.get(k) for k in ("keep", "drop", "add", "words")} if tree.get("add") is not None else None,
         "together": _together(mine, rows, tree.get("spare") or [], worth, measure),
     }
+
+
+def where_to_put(mine: str, gems: list[str]) -> list[str]:
+    """For each support gem: the socket of the main skill it is best in, and what comes out. Tested, not guessed."""
+    engine, said = PobEngine(), []
+    try:
+        main = _entry(engine.skill_details(mine) or [], "")
+        book = load_gems() or []
+        by_name = {g["name"]: g for g in book if g.get("support")}
+        if not main:
+            return []
+        entry, skill = main
+        active = next((g for g in book if g["name"] == skill and not g.get("support")), None)
+        have = {i: g["name"] for i, g in enumerate(entry["gems"], 1) if g.get("support")}
+        for name in gems:
+            gem = by_name.get(name)
+            if not gem or not active:
+                continue
+            if name in have.values():
+                said.append(f"{name} is already in {skill}.")
+                continue
+            if not can_support(gem, active):
+                said.append(f"{name} does not work with {skill}, so there is no place for it there.")
+                continue
+            # Two gems of one family can't sit in one skill: then only that gem's own place is left
+            clash = [p for p, n in have.items() if _families(by_name.get(n)) & _families(gem)]
+            places = clash if len(clash) == 1 else [] if clash else list(have)
+            answer = engine.try_supports(mine, entry["index"], [[{"index": p, "gem": gem["id"]}] for p in places], 12.0) if places else None
+            before = _dps((answer or {}).get("base"))
+            tries = [(round((_dps(s) / before - 1) * 100, 1), have[p], _wearable(s, answer["base"])) for p, s in zip(places, (answer or {}).get("results") or []) if s and before]
+            can = sorted((t for t in tries if t[2]), reverse=True)
+            if not tries:
+                said.append(f"{name} could not be tested in {skill}.")
+            elif not can:
+                said.append(f"{name} in {skill}: you don't have the attributes or Spirit for it.")
+            else:
+                gain, out, _ = can[0]
+                said.append(f"PUT IN {name}, TAKE OUT {out}, in {skill}: damage {gain:+}%."
+                            + (" That is worse than now, so it is better to leave it out." if gain < 0 else " That changes no damage." if gain == 0 else "")
+                            + ("" if len(can) < 2 else " Worse choices: " + ", ".join(f"take out {o}: {g:+}%" for g, o, _ in can[1:]) + "."))
+        return said
+    finally:
+        engine.shutdown()
+
+
+def try_uniques(mine: str, uniques: list[tuple[str, str]], measure: Callable[..., Row], level: int) -> list[str]:
+    said = []
+    for row in _gear(mine, [("Unique", text) for _, text in uniques], level, measure):
+        lost = f" You lose: {', '.join(row['loses'])}." if row["loses"] else ""
+        said.append(f"PUT IN {row['title']} ({row['where']}), TAKE OUT {row['out']}: damage {row['dps']:+}%, survival {row['ehp']:+}%, with middle rolls.{lost}")
+    return said
+
+
+def attribute_help(mine: str, name: str) -> list[str]:
+    """How much of an attribute the build has and needs, and the nearest points that give more."""
+    key = {"strength": "Str", "dexterity": "Dex", "intelligence": "Int"}[name.lower()]
+    engine = PobEngine()
+    try:
+        state = engine.tree_state(mine, 3)
+        if not state:
+            return []
+        have, need = round(state["base"].get(key, 0)), round(state["base"].get("Req" + key, 0))
+        near = {n["id"]: n for n in state["nodes"]}
+        taken = {i for i, n in near.items() if n.get("alloc") and not n.get("mode")}
+        plain = [i for i, n in near.items() if n.get("attribute") and not n.get("alloc") and taken & set(n.get("links") or [])]
+        more = []
+        said = [f"{name.capitalize()}: the build has {have}, and its gear and gems need {need}." + (f" It is {need - have} short." if need > have else " That is enough to use everything it wears.")]
+        if plain:
+            more.append(f"take an Attribute passive point next to the tree (there are {len(plain)}) and choose {name.capitalize()}, +5 each")
+        big = [f"{n['name']} ({'; '.join(n['stats'])})" for n in near.values() if not n.get("alloc") and n["type"] == "Notable" and any(f"to {name.capitalize()}" in s or f"and {name.capitalize()}" in s for s in n.get("stats") or [])]
+        if big:
+            more.append("take a notable within 3 points: " + "; ".join(big[:3]))
+        more.append(f"wear rare gear with \"+ to {name.capitalize()}\"")
+        said.append(f"HOW TO GET MORE {name.upper()} (always tell the player this): " + ". Or ".join(more) + ".")
+        return said
+    finally:
+        engine.shutdown()

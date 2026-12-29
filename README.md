@@ -34,6 +34,11 @@ Windows may warn you, because this is a small free tool without a paid signature
 
 The AI runs on your own graphics card. Setup picks the model: Gemma 4 E4B (6.6 GB) for most cards, or the smarter Gemma 4 12B (7.7 GB) for cards with 16 GB or more.
 
+## Ask a question
+Open **Ask a question**, paste your build and say what you need, such as "I need more strength and survivability". Then keep asking: "What gem do I take out?" It tests the gem or unique you name on your build and tells you what comes out.
+
+It also knows what every gem, unique and named passive does, and what currency and uniques cost now. No build is needed for that.
+
 ## Update
 Double-click `Update Anvil AI`. It gets the newest version from this page. Your builds, notes, settings and key stay.
 
