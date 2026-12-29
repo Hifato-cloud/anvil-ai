@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app import advice, ceiling, art, know, learn, prices, treemap, web
+from app import advice, ceiling, art, know, learn, prices, store, treemap, web
 from app.build_check import build_check
 from app.item_upgrades import find_upgrades, score
 from app.pob_details import stored_build_xml
@@ -301,13 +301,17 @@ def assemble(raw: dict[str, Any], goal: str) -> dict[str, Any]:
     """Free changes, cheap changes and big spends, each ranked for the goal."""
     free, cheap, big, others = [], [], [], []
     parts = raw.get("parts") or {}
-    for key, name in (("next_passives_without_loss", "damage"), ("next_passives_for_survival", "survival")):
+    for key, name in (("move_passives_without_loss", "damage"), ("move_passives_for_survival", "survival")):
         plan = parts.get(key) or {}
         steps = [s.get("name") for s in plan.get("take_in_this_order") or [] if s.get("name")]
+        off = [n for n in plan.get("take_off") or [] if n]
+        # Only points the player already has: nothing that needs a higher level
         gain = plan.get("dps_pct" if name == "damage" else "ehp_pct") or 0
-        if steps and gain >= 1:
+        if steps and off and gain >= 1:
             free.append({
-                "kind": "Passive tree", "do": f"Next {plan.get('points', len(steps))} points for {name}: " + ", then ".join(steps),
+                "kind": "Passive tree", "do": f"Move {len(off)} passive point{'s' if len(off) > 1 else ''} for {name}: take off {', '.join(off)}. Put {'them' if len(off) > 1 else 'it'} in {', then '.join(steps)}",
+                "off": off, "put": steps, "plan": "no_loss" if name == "damage" else "ehp",
+                "note": "Taking points off costs gold in the game.",
                 "dps": plan.get("dps_pct") or 0, "ehp": plan.get("ehp_pct") or 0, "loses": plan.get("gets_worse") or [],
             })
     supports = parts.get("supports")
@@ -439,6 +443,10 @@ async def _raw(build_id: str) -> dict[str, Any]:
         return _RAW[key]
 
     async def work() -> dict[str, Any]:
+        saved = await asyncio.to_thread(store.get, "raw:" + key)  # tested before by this version of the app
+        if saved:
+            _RAW[key] = saved
+            return saved
         xml, started = _xml(build_id), time.time()
         names = ("parts", "gear", "uniques", "jewels", "anoints")
         results = await asyncio.gather(
@@ -461,6 +469,8 @@ async def _raw(build_id: str) -> dict[str, Any]:
         out["seconds"] = round(time.time() - started, 1)
         if out["base"]:
             _RAW[key] = out
+            if not out["not_checked"]:
+                await asyncio.to_thread(store.put, "raw:" + key, out)
         return out
 
     task = _RUNNING.get(key)
@@ -682,6 +692,7 @@ async def check(req: CheckRequest) -> dict[str, Any]:
     past = [c for c in _memory()["checks"] if c.get("class") == you["class"] and c.get("id") != req.id]
     top = [r["do"] for r in (lists["free"] + lists["cheap"] + lists["big"])[:3]]
     _remember("checks", {"id": req.id, "class": you["class"], "level": you["level"], "dps": you["dps"], "ehp": you["ehp"], "top": top})
+    await asyncio.to_thread(store.save_helped, req.id, you["class"], you["skill"], [r for r in lists["cheap"] + lists["big"] if _goal_score(r, "both") >= 1])
     return {
         "you": you, **lists, "last_time": past[-1] if past else None, "not_checked": raw["not_checked"], "seconds": raw["seconds"],
         "tested": {"uniques": (raw.get("uniques") or {}).get("tested", 0), "jewel mods": (raw.get("jewels") or {}).get("tested", 0),
@@ -776,6 +787,12 @@ async def price_bar(fresh: bool = False) -> dict[str, Any]:
 @router.get("/memory")
 async def memory() -> dict[str, Any]:
     return _memory()
+
+
+@router.get("/saved")
+async def saved() -> dict[str, Any]:
+    """What the small database on this PC holds."""
+    return await asyncio.to_thread(store.summary)
 
 
 @router.post("/note")
@@ -883,7 +900,7 @@ def _uses(build_id: str, question: str) -> str:
     return "\n".join(out)
 
 
-_TOP: dict[str, str] = {}
+_TOP: dict[str, Any] = {}
 
 
 async def _set_for(build_id: str, goal: str, most: float) -> str:
@@ -897,17 +914,36 @@ async def _set_for(build_id: str, goal: str, most: float) -> str:
     return _TOP[key]
 
 
-async def _ceiling(build_id: str) -> str:
+async def _ceiling(build_id: str) -> dict[str, Any]:
+    """The best set of gear for damage and for survival, each worn and measured together."""
     key = f"{build_id}:{installed_pob2_stamp()}"
+    if key not in _TOP and (kept := await asyncio.to_thread(store.get, f"ceiling:{time.strftime('%Y-%m-%d')}:{key}")):
+        _TOP[key] = kept
     if key not in _TOP:
         raw, xml, uniques = await _raw(build_id), _xml(build_id), dict(_uniques())
         most = [asyncio.to_thread(ceiling.reach, xml, raw, uniques, lambda r, g=g: _goal_score(r, g), _row) for g in ("damage", "survive")]
         got = await asyncio.gather(*most)
-        said = "\n\n".join(["The ceiling: the highest I could get this build with gear.", ceiling.words("MOST DPS", got[0]), ceiling.words("MOST EHP", got[1]), ceiling.NOTE])
+        said = {"damage": got[0], "survive": got[1]}
         if not all(got):
             return said
         _TOP[key] = said
+        await asyncio.to_thread(store.put, f"ceiling:{time.strftime('%Y-%m-%d')}:{key}", said)
     return _TOP[key]
+
+
+def _ceiling_words(top: dict[str, Any]) -> str:
+    return "\n\n".join(["The ceiling: the highest I could get this build with gear.", ceiling.words("MOST DPS", top["damage"]), ceiling.words("MOST EHP", top["survive"]), ceiling.NOTE])
+
+
+class BuildRequest(BaseModel):
+    id: str = Field(max_length=64)
+
+
+@router.post("/ceiling")
+async def ceiling_page(req: BuildRequest) -> dict[str, Any]:
+    top = await _ceiling(req.id)
+    return {"note": ceiling.NOTE, "sets": [{"goal": g, **(top[g] or {}), "cost": ceiling.cost(top[g]) if top[g] else "",
+            "took": [{**t, "price": prices.words(t["div"]) if t["div"] else ""} for t in (top[g] or {}).get("took") or []]} for g in ("damage", "survive")]}
 
 
 @router.post("/chat")
@@ -925,7 +961,7 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
     result = await check(CheckRequest(id=req.id, goal=goal)) if req.id else None
     facts = _facts(result) if result else "No build is loaded yet."
     if result and (advice.CEILING.search(text) or advice.NO_LIMIT.search(text)):
-        return {"answer": await _ceiling(req.id), "rows": [], "from": "Path of Building", "web_note": None, "links": []}
+        return {"answer": _ceiling_words(await _ceiling(req.id)), "rows": [], "from": "Path of Building", "web_note": None, "links": []}
     tested = await asyncio.to_thread(_try_now, req.id, text, last[:3000], result["you"]) if result else []
     if result and not tested and not game and advice.unclear(text, last):
         return {"answer": advice.ASK, "rows": [], "from": "Anvil AI", "web_note": None, "links": []}
@@ -1025,8 +1061,10 @@ async def forget() -> dict[str, Any]:
             if path.is_file():
                 path.unlink()
                 gone += 1
+    gone += store.forget()
     _RAW.clear()
     _PLANS.clear()
+    _TOP.clear()
     return {"deleted": gone}
 
 
@@ -1092,6 +1130,13 @@ async def tree_mine(req: TreeRequest) -> dict[str, Any]:
 @router.post("/tree-plan")
 async def tree_plan(req: PlanRequest) -> dict[str, Any]:
     key = (req.id, installed_pob2_stamp(), req.mode, req.goal, req.points)
+    if key not in _PLANS and req.mode == "respec" and req.points == 5:  # the full test already worked these two out
+        name = {"no_loss": "move_passives_without_loss", "ehp": "move_passives_for_survival"}.get(req.goal)
+        done = ((_RAW.get(f"{req.id}:{installed_pob2_stamp()}") or {}).get("parts") or {}).get(name) or {}
+        if done.get("plan"):
+            _PLANS[key] = done["plan"]
+    if key not in _PLANS and (kept := await asyncio.to_thread(store.get, "plan:" + ":".join(map(str, key)))):
+        _PLANS[key] = kept
     if key not in _PLANS:
         xml = _xml(req.id)
         async with _PLAN_SLOTS:
@@ -1100,6 +1145,7 @@ async def tree_plan(req: PlanRequest) -> dict[str, Any]:
                 if not found["ok"]:
                     return found
                 _PLANS[key] = found
+                await asyncio.to_thread(store.put, "plan:" + ":".join(map(str, key)), found)
     return _PLANS[key]
 
 

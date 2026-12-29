@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 
+from app import store
 from app.tools.trade import cached_league
 
 FILE = Path(__file__).resolve().parent.parent / "data" / "anvil_prices.json"
@@ -83,6 +84,7 @@ async def refresh(older_than: float | None = None) -> dict[str, Any]:
         tmp = FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(_now, ensure_ascii=False), encoding="utf-8")
         tmp.replace(FILE)
+        await asyncio.to_thread(store.save_prices, league, items)
         return _now
 
 
@@ -103,7 +105,11 @@ def words(div: float) -> str:
 
 def find(name: str) -> dict[str, Any] | None:
     row = (_load().get("items") or {}).get(name)
-    return {**row, "words": words(row["div"])} if row else None
+    if not row:
+        return None
+    before = store.price_before(cached_league(), name)
+    moved = before and before[1] and abs(row["div"] / before[1] - 1) >= 0.05
+    return {**row, "words": words(row["div"]), **({"was": f"{words(before[1])} {before[0]} day{'s' if before[0] > 1 else ''} ago"} if moved else {})}
 
 
 def in_divines(amount: float, currency: str) -> float:

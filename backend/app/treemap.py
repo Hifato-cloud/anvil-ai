@@ -262,6 +262,11 @@ def mine(xml: str) -> dict[str, Any]:
 def plan(xml: str, mode: str, goal: str, points: int) -> dict[str, Any]:
     """New points to take ('next'), or points to take off and spend again ('respec')."""
     found = passive_respec(xml, PobEngine(), mode=mode, goal=goal, points=points, seconds=15.0 if mode == "next" else 25.0)
+    return shape(found)
+
+
+def shape(found: dict[str, Any]) -> dict[str, Any]:
+    """The part of a plan the page needs."""
     if not found.get("ok"):
         return {"ok": False, "message": found.get("message") or "This could not be calculated."}
     keep = ("add", "remove", "before", "after", "dps_pct", "ehp_pct", "points_left", "message", "seconds", "sets_not_checked", "search_complete")

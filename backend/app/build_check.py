@@ -77,13 +77,16 @@ def _gear(out: dict[str, Any]) -> Any:
 
 def _passives(out: dict[str, Any]) -> Any:
     row = _pick(out, ("points", "dps_pct", "ehp_pct", "no_effect"))
+    row["take_off"] = [n.get("name") for n in out.get("remove") or []]
     row["take_in_this_order"] = [{"name": n.get("name"), "stats": n.get("stats") or n.get("not_calculated")} for n in out.get("add") or []]
     row["gets_worse"] = [f"{c['label']}: {c['before']} -> {c['after']}" for c in out.get("changes") or [] if c.get("better") is False]
+    keep = ("add", "remove", "before", "after", "dps_pct", "ehp_pct", "points_left", "message", "seconds", "sets_not_checked", "search_complete")
+    row["plan"] = {"ok": True, **{k: out.get(k) for k in keep}, "changes": out.get("changes") or []}  # as the tree page shows it
     return row
 
 
 def build_check(build_id: str, session: str | None = None, api: str | None = None, points: int = 5) -> dict[str, Any]:
-    respec = ["passive-respec", "--mode", "next", "--points", str(points)]
+    respec = ["passive-respec", "--mode", "respec", "--points", str(points)]
     # The app marks the result of a session on its passive tree: only the first of the two goes that way
     shown = ["--session", session, *(["--api", api] if api else [])] if session else ["--build", build_id]
     parts: dict[str, tuple[list[str], Any]] = {
@@ -91,8 +94,8 @@ def build_check(build_id: str, session: str | None = None, api: str | None = Non
         "gear": (["slot-mods", "--id", build_id], _gear),
         "runes": (["runes", "--id", build_id], _runes),
         "spirit": (["spirit-skills", "--id", build_id], _spirit),
-        "next_passives_without_loss": ([*respec, *shown, "--goal", "no_loss"], _passives),
-        "next_passives_for_survival": ([*respec, "--build", build_id, "--goal", "ehp"], _passives),
+        "move_passives_without_loss": ([*respec, *shown, "--goal", "no_loss"], _passives),
+        "move_passives_for_survival": ([*respec, "--build", build_id, "--goal", "ehp"], _passives),
     }
     with ThreadPoolExecutor(len(parts)) as pool:
         results = list(pool.map(_run, [args for args, _short in parts.values()]))

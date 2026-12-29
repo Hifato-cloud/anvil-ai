@@ -123,7 +123,7 @@ def words(row: Row, you: Row, most: float | None, odd: bool, about: str = "") ->
     def change(now: float, by: float) -> str:
         return f"{now:,.0f} to about {now * (1 + by / 100):,.0f} ({by:+}%)"
     rare, free = row["kind"] in ("Rare gear", "Jewel"), not row.get("price") and row["kind"] not in ("Rare gear", "Jewel", "Unique", "Anoint")
-    price = row["price"]["words"] + (", only a few for sale" if row["price"].get("few") else "") if row.get("price") else (
+    price = row["price"]["words"] + (", only a few for sale" if row["price"].get("few") else "") + (f" (it was {row['price']['was']})" if row["price"].get("was") else "") if row.get("price") else (
         "free or nearly free" if free else "no list price for rare items, so look at what is for sale" if rare else "no price found")
     if most is not None and not row.get("price") and rare:
         price += ". Nothing with a known price inside your budget tested better"

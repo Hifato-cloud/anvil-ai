@@ -109,16 +109,21 @@ def reach(xml: str, raw: Row, uniques: dict[str, str], worth: Callable[[Row], fl
         engine.shutdown()
 
 
+def cost(got: Row) -> str:
+    """What the whole set costs, in plain words."""
+    priced, rares = sum(t["div"] or 0 for t in got["took"]), sum(t["rare"] for t in got["took"])
+    unknown = [t["name"] for t in got["took"] if t["div"] is None and not t["rare"]]
+    said = [f"about {prices.words(priced)}"] if priced else []
+    said += [f"{rares} strong rare item{'s' if rares > 1 else ''} (no list price)"] if rares else []
+    said += [f"{', '.join(unknown)} (no price found)"] if unknown else []
+    return " plus ".join(said)
+
+
 def words(name: str, got: Row | None) -> str:
     if not got or not got["took"]:
         return f"{name}: I found no set of gear that beats what you wear."
-    priced, rares = sum(t["div"] or 0 for t in got["took"]), sum(t["rare"] for t in got["took"])
-    unknown = [t["name"] for t in got["took"] if t["div"] is None and not t["rare"]]
-    cost = [f"about {prices.words(priced)}"] if priced else []
-    cost += [f"{rares} strong rare item{'s' if rares > 1 else ''} (no list price)"] if rares else []
-    cost += [f"{', '.join(unknown)} (no price found)"] if unknown else []
     lines = [f"{name}", f"DPS: {got['dps_now']:,} to about {got['dps_after']:,} ({got['dps']:+}%)", f"EHP: {got['ehp_now']:,} to about {got['ehp_after']:,} ({got['ehp']:+}%)",
-             "Cost: " + " plus ".join(cost) + "."]
+             "Cost: " + cost(got) + "."]
     if got.get("loses"):
         lines.append("You lose: " + ", ".join(got["loses"]) + ".")
     return "\n".join(lines + [f"- {t['slot']}: {t['name']}" + (f", {prices.words(t['div'])}" if t["div"] else "") for t in got["took"]])

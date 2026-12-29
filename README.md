@@ -9,12 +9,12 @@ This is version 0.2, a test version.
 ![The start page](pictures/start.png)
 
 ## What you get
-- **Four lists:** free or nearly free changes, upgrades with a price limit you set, big spends, and the best for your money.
+- **Four tabs:** Free (what you can do now), Budget (type your limit), Big spends (no limit), and Ceiling (the most your build can do, and what it costs).
 - **My gear:** everything your build wears, on one page.
 - **In-game window:** point at an item and press Ctrl+D. It shows if the item is better for your build and, if you turn live prices on, what others ask for it. The price comes first, and you can add or remove stats.
 - **Anoints:** every anoint is tried on your amulet, with what the liquid emotions cost.
 - **Prices:** currency, runes, anoints and uniques, from poe.ninja.
-- **Passive tree:** the whole tree for every class and ascendancy. Hover over a point to read it. Your own points light up, with plans that show which points to add (green) and which to take off (red).
+- **Passive tree:** the whole tree for every class and ascendancy. Hover over a point to read it. Your own points light up in gold. It only moves points you already have: red glows where to take one out, green where to put it in. Your tree is also at the bottom of My build.
 - **Test an item:** paste an item from the game, or a screenshot, and see if it is better for you.
 - **Learn from a top player:** paste the build of someone who plays your skill. It finds where their damage comes from, tests their gear, gems, jewels, anoint and passive points on your build, and shows the best changes together.
 - **Ask questions:** a free AI on your own PC explains the results.
@@ -38,6 +38,9 @@ The AI runs on your own graphics card. Setup picks the model: Gemma 4 E4B (6.6 G
 Open **Ask a question**, paste your build and say what you need, such as "I want more EHP, my budget is 5 divines". Then keep asking: "What gem do I take out?" It gives you one best pick, with DPS and EHP before and after, the price and the steps. If you name no budget, it asks for a number, then shows the best single buy and the best set for that money. Ask "What is my build's ceiling?" to see the most DPS and EHP gear can give it, and what that costs. If it does not know what you want, it asks. It tests the gem or unique you name on your build and tells you what comes out.
 
 It also knows what every gem, unique and named passive does, and what currency and uniques cost now. No build is needed for that.
+
+## What it saves
+A small database file on your PC (`backend/data/anvil.db`) keeps your test results and each day's prices. A build you checked before opens much faster, prices show what they were a few days ago, and **My notes** shows what worked on more than one of your builds. It is never sent anywhere. **Delete my data** under **Is this safe?** removes it.
 
 ## My gear
 Your gear is laid out like in the game, with runes in their sockets and the jewels from your passive tree. Point at an item to see its stats, the best upgrade I tested, what to take out, and the price. Click an item to keep that open.
