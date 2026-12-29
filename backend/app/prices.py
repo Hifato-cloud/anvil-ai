@@ -86,6 +86,11 @@ async def refresh(older_than: float | None = None) -> dict[str, Any]:
         return _now
 
 
+def rates() -> dict[str, float]:
+    """How much exalted and chaos one divine is worth."""
+    return _load().get("rates") or {}
+
+
 def words(div: float) -> str:
     """0.004 -> '1.5 exalted', 12.34 -> '12 divine'."""
     rates = _load().get("rates") or {}

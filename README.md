@@ -35,7 +35,7 @@ Windows may warn you, because this is a small free tool without a paid signature
 The AI runs on your own graphics card. Setup picks the model: Gemma 4 E4B (6.6 GB) for most cards, or the smarter Gemma 4 12B (7.7 GB) for cards with 16 GB or more.
 
 ## Ask a question
-Open **Ask a question**, paste your build and say what you need, such as "I need more strength and survivability". Then keep asking: "What gem do I take out?" It tests the gem or unique you name on your build and tells you what comes out.
+Open **Ask a question**, paste your build and say what you need, such as "I want more EHP, my budget is 5 divines". Then keep asking: "What gem do I take out?" It gives you one best pick, with DPS and EHP before and after, the price and the steps. If it does not know what you want, it asks. It tests the gem or unique you name on your build and tells you what comes out.
 
 It also knows what every gem, unique and named passive does, and what currency and uniques cost now. No build is needed for that.
 
@@ -51,7 +51,9 @@ A build code is a photo of your character on the day you copied it. Copy the new
 If the AI is slow while the game is open, the game is using your graphics card. The build tests still work.
 
 ## Update
-Double-click `Update Anvil AI`. It gets the newest version from this page. Your builds, notes, settings and key stay.
+Anvil AI updates itself. Each time you open it, it looks for a new version on this page and puts it in. Your builds, notes, settings and key stay. If a new version does not work, the old one is put back.
+
+You can turn this off under **Is this safe?** Then double-click `Update Anvil AI` when you want the newest version.
 
 No `Update Anvil AI` in your folder? Then you have the first version. Double-click `Stop Anvil AI`, download the ZIP again, and extract it over the same folder. Choose to replace the files.
 

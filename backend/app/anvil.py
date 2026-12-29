@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app import art, know, learn, prices, treemap, web
+from app import advice, art, know, learn, prices, treemap, web
 from app.build_check import build_check
 from app.item_upgrades import find_upgrades, score
 from app.pob_details import stored_build_xml
@@ -111,13 +111,14 @@ def _pct(base: dict[str, Any], new: dict[str, Any], key: str) -> float:
 
 
 def _row(base: dict[str, Any], new: dict[str, Any], dps: str) -> dict[str, Any]:
-    """What a change does: DPS %, survival %, and any resistance that falls under the cap."""
+    """What a change does: DPS %, EHP %, any resistance that falls under the cap, and Spirit or attributes it leaves short."""
+    needs = learn._need(base, new)
     lost = [
         f"{k.replace('Resist', '')} resistance {round(_num(base, k))}% to {round(_num(new, k))}%"
         for k in RESISTS if _num(new, k) < min(_num(base, k), 75) - 0.5
     ]
     return {
-        "dps": _pct(base, new, dps), "ehp": _pct(base, new, "TotalEHP"), "loses": lost,
+        "dps": _pct(base, new, dps), "ehp": _pct(base, new, "TotalEHP"), "loses": lost + needs, "blocked": bool(needs),
         "score": round(score(base, new, dps), 1),
         "dps_now": round(_num(base, dps)), "dps_after": round(_num(new, dps)),
         "ehp_now": round(_num(base, "TotalEHP")), "ehp_after": round(_num(new, "TotalEHP")),
@@ -130,7 +131,7 @@ _FLOOR = {"both": (-20, -20), "damage": (-1, -35), "survive": (-30, -1)}
 
 def _goal_score(row: dict[str, Any], goal: str) -> float:
     least_d, least_e = _FLOOR.get(goal, _FLOOR["both"])
-    if row.get("dps", 0) < least_d or row.get("ehp", 0) < least_e:
+    if row.get("blocked") or row.get("dps", 0) < least_d or row.get("ehp", 0) < least_e:
         return -999.0
     d, e = GOALS.get(goal, GOALS["both"])
     return row.get("dps", 0) * d + row.get("ehp", 0) * e - 4 * len(row.get("loses") or [])
@@ -151,7 +152,8 @@ def test_uniques(xml: str) -> dict[str, Any]:
     """Every unique of the game put into the build, one at a time; the best slot of each."""
     engine, rows, failed = PobEngine(), [], 0
     try:
-        listed = _uniques()
+        level = int((re.search(r'<Build[^>]*\blevel="(\d+)"', xml) or [0, 100])[1])
+        listed = [u for u in _uniques() if learn._level_needed(u[1]) <= level]
         for name, text in listed:
             result = engine.compare_item(xml, text)
             if not result or not result.get("ok"):
@@ -412,6 +414,7 @@ def _summary(build: dict[str, Any], base: dict[str, Any], dps: str) -> dict[str,
         "class": build.get("ascendancy") or build.get("class_name") or "", "level": build.get("level"),
         "skill": build.get("main_skill") or "", "dps": round(_num(base, dps)), "ehp": round(_num(base, "TotalEHP")),
         "life": round(_num(base, "Life")), "es": round(_num(base, "EnergyShield")),
+        "spirit": round(_num(base, "Spirit")), "spirit_free": round(_num(base, "SpiritUnreserved")),
         "res": {k.replace("Resist", ""): round(_num(base, k)) for k in RESISTS}, "missing": missing,
     }
 
@@ -828,10 +831,10 @@ def _facts(result: dict[str, Any]) -> str:
     def line(r: dict[str, Any]) -> str:
         mods = " Mods to look for: " + "; ".join(r["mods"]) + "." if r.get("mods") else ""
         lost = " Loses: " + ", ".join(r["loses"]) + "." if r.get("loses") else ""
-        return f"- {r['kind']}. {r['do']}. Damage {r['dps']:+}%, survival {r['ehp']:+}%.{mods}{lost}"
+        return f"- {r['kind']}. {r['do']}. Damage {r['dps']:+}%, EHP {r['ehp']:+}%.{mods}{lost}"
     you = result["you"]
-    out = [f"BUILD: {you['class']} level {you['level']}, main skill {you['skill']}. Damage {you['dps']}, survival {you['ehp']}, life {you['life']}, "
-           f"energy shield {you['es']}, resistances {you['res']}.", "PROBLEMS: " + ("; ".join(you["missing"]) or "no resistance or attribute problems found")]
+    out = [f"BUILD: {you['class']} level {you['level']}, main skill {you['skill']}. Damage {you['dps']}, EHP {you['ehp']}, life {you['life']}, "
+           f"energy shield {you['es']}, resistances {you['res']}. Spirit: {you['spirit']} in all, {you['spirit_free']} still free.", "PROBLEMS: " + ("; ".join(you["missing"]) or "no resistance or attribute problems found")]
     for key, title in (("free", "FREE OR NEARLY FREE CHANGES"), ("cheap", "CHEAPER ITEMS"), ("big", "BIG SPENDS")):
         out += [f"{title}, best first:", *([line(r) for r in result[key][:6]] or ["- nothing better found"])]
     order = sorted((r for k in ("free", "cheap") for r in result[k] if "other skill" not in r["kind"]), key=lambda r: -(r["dps"] + r["ehp"]))
@@ -894,6 +897,29 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
     facts = _facts(result) if result else "No build is loaded yet."
     last = next((str(m.get("content", "")) for m in reversed(req.history) if m.get("role") == "assistant"), "")
     tested = await asyncio.to_thread(_try_now, req.id, text, last[:3000], result["you"]) if result else []
+    if result and not tested and not game and advice.unclear(text, last):
+        return {"answer": advice.ASK, "rows": [], "from": "Anvil AI", "web_note": None, "links": []}
+    row, top, steps = None, "", ""
+    if result and advice.wants(text, last) and (not tested or know.SURVIVE.search(text) or know.DAMAGE.search(text)):
+        most = advice.budget(text, [str(m.get("content", "")) for m in req.history if m.get("role") == "user"])
+        row = advice.pick(result, text, most, lambda r: _goal_score(r, goal), dict(_uniques()))
+    if row:
+        about = ""
+        other = await asyncio.to_thread(know.look_up, advice.rest(text), "", str(installed_pob2_stamp()), _uniques)
+        alone = not other and "?" not in text[:-1] and not tested and not web.state()["on"]
+        if row["kind"] in ("Unique", "Rune or soul core", "Support gem"):  # its real text, so the AI does not guess what it does
+            said = re.sub(r"^.*?(?:: )|swap .+ for | instead of .+$", "", row["do"])
+            about = next((re.sub(r"\s*PRICE NOW:.*$", ".", x[2:]) for x in (await asyncio.to_thread(know.look_up, said, "", str(installed_pob2_stamp()), _uniques)).splitlines() if x.startswith("- ") and said.lower() in x.lower()), "")
+            game = "\n".join(x for x in (game, about) if x)
+        elif row["kind"] == "Anoint":
+            about = f"{row['name']}: {row['note']}"
+        top, steps = advice.words(row, result["you"], most, bool(advice.ODD.search(text)), about)
+        bigger = advice.more(result, row, most, lambda r: _goal_score(r, goal), dict(_uniques()))
+        steps = "\n\n".join(x for x in (steps, bigger) if x)
+        if alone:  # nothing else was asked, so the tests are the whole answer and the AI is not needed
+            return {"answer": top + "\n\n" + steps, "rows": [row], "from": "Path of Building", "web_note": None, "links": []}
+        # Only this pick goes to the AI, so that it does not list ten other things
+        facts = "\n".join(facts.split("\n")[:2]) + "\n" + top + (f"\nAbout it: {row['note']}" if row.get("note") else "")
     found, web_note = [], None
     if web.state()["on"]:
         try:
@@ -913,8 +939,12 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
            "You have no web pages for this question, so do not say what other players do. ")
         + "Never say the headings in capitals to the player; say 'I tested it'. Copy names and numbers exactly. Never add up gains: each was tested alone. Never make up a gem, item, passive, number or price. "
         "If the question names something of the game that is not below, say you could not find it and ask them to check the spelling. "
-        "Answer every part of the question. If they want more of something, say how to get more, even when they have enough. If a change lowers damage or survival, say so. "
+        "Answer every part of the question. " + ("" if row else "If they want more of something, say how to get more, even when they have enough. ") + "If a change lowers damage or survival, say so. "
         "If it is a general question that the information does not cover, give your best short answer and start it with 'Not checked:'. "
+        + ("The player already sees the pick, its numbers, its price and the steps. Do not repeat them and do not suggest anything else to buy or change. "
+           "In one or two short sentences say which lines of its text in GAME DATA or mods help this build. If damage or EHP goes down, say so plainly. "
+           "Say nothing about how popular or common anything is. Then answer anything else they asked. " if row else "") +
+        "Say EHP, not survival or toughness. If they ask what top players use and no web page says it, tell them to open Compare builds and paste a top player's code. "
         "When you suggest a swap, always say what to put in and what to take out. TESTED JUST NOW answers this very question: use it first and keep its numbers. \n\nRESULTS\n" + facts
         + ("\n\nWHAT THE PLAYER USES\n" + _uses(req.id, text) if req.id else "")
         + ("\n\nTESTED JUST NOW\n" + "\n".join(f"- {x}" for x in tested) if tested else "")
@@ -927,15 +957,18 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
         answer = await _ask([{"role": "system", "content": system}, *past, {"role": "user", "content": text}], 700, AI_WAIT)
     except HTTPException as exc:
         sure = tested + [x[2:] for x in game.splitlines() if x.startswith("- ")][:3]
-        if not sure:
+        if not sure and not row:
             raise
-        return {"answer": "The AI could not answer in time, so here is what I tested and looked up:\n" + "\n".join(sure), "from": "Anvil AI",
+        return {"answer": "\n\n".join(x for x in (top, "The AI could not answer in time, so here is what I tested and looked up:\n" + "\n".join(sure) if sure else "", steps) if x),
+                "rows": [row] if row else [], "from": "Anvil AI",
                 "web_note": None, "links": [], "warning": str(exc.detail)}
     if found:
         answer = web.no_strange_links(answer)
     known = set(re.findall(r"\d+(?:\.\d+)?", (facts + text + system).replace(",", "")))
     odd = sorted({n for n in re.findall(r"\d+(?:\.\d+)?", answer.replace(",", "")) if n not in known and float(n) > 10})
-    return {"answer": answer or "I don't know.", "from": MODEL, "web_note": web_note,
+    if row:
+        answer = "\n\n".join(x for x in (top, answer, steps) if x)
+    return {"answer": answer or "I don't know.", "rows": [row] if row else [], "from": MODEL, "web_note": web_note,
             "links": [{"title": r["title"], "url": r["url"]} for r in found],
             "warning": f"Check these numbers, they are not in the results: {', '.join(odd)}" if odd else None}
 
@@ -1066,6 +1099,28 @@ async def item_art(name: str = "", base: str = "") -> FileResponse:
     if not file:
         raise HTTPException(status_code=404, detail="No picture for that.")
     return FileResponse(file, media_type="image/webp", headers={"Cache-Control": "max-age=604800"})
+
+
+UPDATES_OFF = DATA / "anvil_updates_off"
+
+
+class UpdatesRequest(BaseModel):
+    on: bool
+
+
+@router.get("/updates")
+async def updates() -> dict[str, Any]:
+    """Whether the app updates itself when it opens (ui/start.ps1 does that), and which version this is."""
+    root = PAGE.parent.parent
+    file = PAGE.with_name("version.txt")
+    version = file.read_text(encoding="utf-8").strip() if file.is_file() else ""
+    return {"on": not UPDATES_OFF.exists(), "maker": (root / ".git").exists(), "version": version[:7] if re.fullmatch(r"[0-9a-f]{40}", version) else ""}
+
+
+@router.post("/updates")
+async def set_updates(req: UpdatesRequest) -> dict[str, Any]:
+    UPDATES_OFF.unlink(missing_ok=True) if req.on else UPDATES_OFF.write_text("off", encoding="utf-8")
+    return await updates()
 
 
 async def page() -> FileResponse:

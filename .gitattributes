@@ -2,3 +2,6 @@
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 *.vbs text eol=crlf
+
+# The download carries its own version number
+ui/version.txt export-subst

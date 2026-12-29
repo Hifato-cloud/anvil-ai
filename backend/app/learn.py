@@ -46,7 +46,9 @@ def worn_items(xml: str) -> tuple[dict[str, str], list[str]]:
 
 
 def _need(base: Row, new: Row) -> list[str]:
-    return [f"You need {round(new.get('Req' + k, 0))} {word} and would have {round(new.get(k, 0))}"
+    spirit = new.get("SpiritUnreserved", 0)
+    short = [f"You would be {round(-spirit)} Spirit short"] if spirit < 0 and spirit < base.get("SpiritUnreserved", 0) else []
+    return short + [f"You need {round(new.get('Req' + k, 0))} {word} and would have {round(new.get(k, 0))}"
             for k, word in (("Str", "Strength"), ("Dex", "Dexterity"), ("Int", "Intelligence"))
             if new.get("Req" + k, 0) > new.get(k, 0) and new.get("Req" + k, 0) - new.get(k, 0) > base.get("Req" + k, 0) - base.get(k, 0)]
 
@@ -56,7 +58,7 @@ def _tested(measure: Callable[..., Row], base: Row, stats: Row, stat: str, level
     needs = _need(base, stats)
     if _level_needed(text) > level:
         needs.append(f"It needs level {_level_needed(text)}, and you are {level}")
-    return {**row, "loses": row["loses"] + needs, "blocked": bool(needs)}
+    return {**row, "loses": row["loses"] + [x for x in needs if x not in row["loses"]], "blocked": bool(needs)}
 
 
 def _gear(mine: str, items: list[tuple[str, str]], level: int, measure: Callable[..., Row]) -> list[Row]:
@@ -232,7 +234,7 @@ def _tree(mine: str, theirs: str, measure: Callable[..., Row]) -> Row:
                 node, k = near[path[-1]], len(path)
                 rows.append({"kind": "Passive tree", "title": node["name"], "where": f"{k} point{'s' if k > 1 else ''}", "add": path,
                              "in": _points([near[i]["name"] for i in path]), "out": _points([g["name"] for g in gone]) or f"nothing. You need {k} unspent point{'s' if k > 1 else ''} for this", "remove": [g["id"] for g in gone],
-                             "note": "; ".join(node.get("stats") or []) + (". They don't use the points to take off either. Read them first: the score only counts damage and survival." if gone else "."),
+                             "note": "; ".join(node.get("stats") or []) + (". They don't use the points to take off either. Read them first: the score only counts damage and EHP." if gone else "."),
                              **_tested(measure, a["base"], stats, stat, 999)})
         return {"rows": rows, "spare": spare, "keep": sorted(mine_ids & set(their_nodes)), "drop": sorted(mine_ids - set(their_nodes)), "add": sorted(set(their_nodes) - mine_ids),
                 "words": {str(i): [n["name"], *(n.get("stats") or [])] for i, n in their_nodes.items() if i not in mine_ids}}
@@ -384,7 +386,7 @@ def try_uniques(mine: str, uniques: list[tuple[str, str]], measure: Callable[...
     said = []
     for row in _gear(mine, [("Unique", text) for _, text in uniques], level, measure):
         lost = f" You lose: {', '.join(row['loses'])}." if row["loses"] else ""
-        said.append(f"PUT IN {row['title']} ({row['where']}), TAKE OUT {row['out']}: damage {row['dps']:+}%, survival {row['ehp']:+}%, with middle rolls.{lost}")
+        said.append(f"PUT IN {row['title']} ({row['where']}), TAKE OUT {row['out']}: damage {row['dps']:+}%, EHP {row['ehp']:+}%, with middle rolls.{lost}")
     return said
 
 
