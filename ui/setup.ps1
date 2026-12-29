@@ -58,7 +58,9 @@ function Install-From($name, $url, $signer, $sha256, $arguments) {
         if ($sha256) { $good = (Get-FileHash $file -Algorithm SHA256).Hash -eq $sha256 }
         else { $sign = Get-AuthenticodeSignature $file; $good = $sign.Status -eq "Valid" -and $sign.SignerCertificate.Subject -like "*$signer*" }
         if (-not $good) { Say "The $name download is not the original file, so it was not run." Red; return }
-        if ($arguments) { Start-Process $file -ArgumentList $arguments -Wait } else { Start-Process $file -Wait }
+        # Wait for the installer only: -Wait would also wait for any program it opens at the end
+        if ($arguments) { $run = Start-Process $file -ArgumentList $arguments -PassThru } else { $run = Start-Process $file -PassThru }
+        $run.WaitForExit()
     } catch { Say "$name could not be downloaded: $($_.Exception.Message)" Red }
     finally { Remove-Item $file -ErrorAction SilentlyContinue; Remove-Item $folder -ErrorAction SilentlyContinue }
 }
