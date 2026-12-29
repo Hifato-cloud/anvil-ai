@@ -1308,5 +1308,49 @@ async def set_updates(req: UpdatesRequest) -> dict[str, Any]:
     return await updates()
 
 
+POB_NEWEST = "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/master/manifest.xml"
+_NEWEST: dict[str, Any] = {"at": 0.0, "version": ""}
+
+
+def _pob_version(text: str) -> str:
+    found = re.search(r'<Version\b[^>]*\bnumber="(\d+(?:\.\d+){1,3})"', text)
+    return found[1] if found else ""
+
+
+def _newer(a: str, b: str) -> bool:
+    return bool(a and b) and [int(x) for x in a.split(".")] > [int(x) for x in b.split(".")]
+
+
+@router.get("/pob")
+async def pob() -> dict[str, Any]:
+    """The Path of Building on this PC next to the newest one. It only reads a version number from its own GitHub page."""
+    root = find_pob2_install()
+    try:
+        here = _pob_version((root / "manifest.xml").read_text(encoding="utf-8", errors="replace")) if root else ""
+    except OSError:
+        here = ""
+    if here and time.time() - _NEWEST["at"] > 3600:
+        _NEWEST["at"] = time.time()
+        try:
+            async with httpx.AsyncClient(timeout=6) as web_client:
+                answer = await web_client.get(POB_NEWEST, headers={"User-Agent": "anvil-ai"})
+            if answer.status_code == 200:
+                _NEWEST["version"] = _pob_version(answer.text[:5000]) or _NEWEST["version"]
+        except httpx.HTTPError:
+            pass  # no internet: say nothing, ask again in an hour
+    return {"here": here, "newest": _NEWEST["version"], "old": _newer(_NEWEST["version"], here)}
+
+
+@router.post("/pob")
+async def open_pob() -> dict[str, Any]:
+    """Open Path of Building. It downloads its own update; this app never changes its files."""
+    root = find_pob2_install()
+    program = next(iter(sorted(root.glob("Path of Building*.exe"))), None) if root else None
+    if not program or sys.platform != "win32":
+        raise HTTPException(status_code=404, detail="Open Path of Building yourself, from the Start menu.")
+    os.startfile(str(program), cwd=str(root))
+    return {"ok": True}
+
+
 async def page() -> FileResponse:
     return FileResponse(str(PAGE), headers={"Cache-Control": "no-cache"})
