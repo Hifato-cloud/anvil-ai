@@ -1014,7 +1014,7 @@ _SETS = asyncio.Semaphore(1)  # each search runs several copies of Path of Build
 
 
 def _find_set(xml: str, raw: dict[str, Any], uniques: dict[str, str], goal: str, most: float | None) -> dict[str, Any] | None:
-    got = ceiling.best_set(xml, raw, uniques, GOALS.get(goal, GOALS["both"]), _FLOOR.get(goal, _FLOOR["both"]), _row, most)
+    got = ceiling.best_set(xml, raw, uniques, GOALS.get(goal, GOALS["both"]), _FLOOR.get(goal, _FLOOR["both"]), _row, most, goal)
     if got:
         before, after = got.pop("sheets")
         safe = lambda s: {name for name, key in AVOID if _num(s, key + "AvoidChance") >= 100} | {name for name, key in ALSO if s.get(key)}

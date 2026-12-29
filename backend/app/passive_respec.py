@@ -577,6 +577,7 @@ def find_plan(
     weapon_set: int | None = None,
     seconds: float = SEARCH_SECONDS,
     max_evaluations: int = MAX_EVALUATIONS,
+    with_xml: bool = False,
 ) -> dict[str, Any]:
     """The best passive change found for ``build_xml``; raises RespecError when none can be calculated.
 
@@ -681,6 +682,8 @@ def find_plan(
         "message": "" if chosen else "No passive change was found that helps this goal within the points and limits.",
     }
     result["summary"] = _summary(result)
+    if with_xml and applied:
+        result["xml"] = applied.get("xml")
     return result
 
 

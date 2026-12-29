@@ -9,7 +9,9 @@ from queue import SimpleQueue
 from typing import Any
 
 from app import advice, learn, prices
+from app.passive_respec import passive_respec
 from app.pob_engine import PobEngine
+from app.support_advice import support_advice
 
 Row = dict[str, Any]
 SLOTS = ("Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring 1", "Ring 2", "Ring 3")
@@ -117,7 +119,42 @@ def _choices(xml: str, raw: Row, uniques: dict[str, str], worth: Callable[[Row],
     return out
 
 
-def best_set(xml: str, raw: Row, uniques: dict[str, str], pull: tuple[float, float], floor: tuple[float, float], measure: Callable[..., Row], most: float | None = None, hands: int = 3) -> Row | None:
+MOVES = 8  # passive points that may move for a set
+
+
+def polish(engine: PobEngine, now: Row, stat: str, value: Callable[[Row], float], measure: Callable[..., Row], goal: str) -> tuple[Row, list[Row]]:
+    """New gear can change which support gem or passive point is best, so both are tested again on the finished set.
+
+    A change stays only when the whole build, calculated again, is worth more with it."""
+    steps: list[Row] = []
+
+    def keep(xml: str | None, step: Row) -> bool:
+        nonlocal now
+        stats = ((engine.audit_items(xml) or {}).get("base") if xml else None) or {}
+        if not stats or learn._need(now["stats"], stats) or value(stats) <= value(now["stats"]) + 0.5:
+            return False
+        gain = measure(now["stats"], stats, stat)
+        steps.append({**step, "dps": gain["dps"], "ehp": gain["ehp"]})
+        now = {**now, "xml": xml, "stats": stats}
+        return True
+
+    main = learn._entry(engine.skill_details(now["xml"]) or [], "")
+    found = support_advice(now["xml"], engine, main[1]) if main else {}
+    for skill in found.get("skills") or []:
+        if skill["group"] != main[0]["index"]:
+            continue
+        for swap in skill["swaps"][:3]:
+            new = learn._swap_gem(now["xml"], {"group": skill["group"], "place": swap["place"], "out": swap["take_out"], "title": swap["put_in"], "gem": swap["gem"]})
+            if not keep(new, {"kind": "gem", "skill": skill["skill"], "out": swap["take_out"], "name": swap["put_in"]}):
+                break  # the later swaps were worked out on top of this one
+    plan = passive_respec(now["xml"], engine, mode="respec", goal="ehp" if goal == "survive" else "no_loss", points=MOVES, seconds=12.0, with_xml=True)
+    if plan.get("ok") and plan.get("xml") and plan["remove"]:
+        keep(plan["xml"], {"kind": "tree", "count": len(plan["remove"]), "out": learn._points([n["name"] for n in plan["remove"]]), "name": learn._points([n["name"] for n in plan["add"]]),
+                           "remove": plan["remove"], "add": plan["add"]})
+    return now, steps
+
+
+def best_set(xml: str, raw: Row, uniques: dict[str, str], pull: tuple[float, float], floor: tuple[float, float], measure: Callable[..., Row], most: float | None = None, goal: str = "both", hands: int = 3) -> Row | None:
     """Builds many whole sets side by side, slot by slot, and keeps the best few each time. Then goes over the winner once more.
 
     ``pull`` is what 1% DPS and 1% EHP are worth, ``floor`` the most a set may cost of each, ``most`` a budget in divines."""
@@ -188,6 +225,9 @@ def best_set(xml: str, raw: Row, uniques: dict[str, str], pull: tuple[float, flo
                 if stats and value(stats) > now["score"] + 0.5:
                     new = wear(now["xml"], text, "Amulet")
                     now = {"xml": new, "took": {**now["took"], "Anoint": {"name": a["name"], "div": div}}, "stats": stats, "score": value(stats)} if new else now
+            alone, steps = now["stats"], []
+            if now["took"]:
+                now, steps = using(lambda e: polish(e, now, stat, value, measure, goal))
             # Measured once more from the finished build, not from the steps
             last = using(lambda e: e.audit_items(now["xml"])) or {}
             end = last.get("base")
@@ -195,9 +235,9 @@ def best_set(xml: str, raw: Row, uniques: dict[str, str], pull: tuple[float, flo
                 return None
             row, done = measure(first, end, stat), value(end)
             if done <= zero + 0.5 or row["blocked"] or row["dps"] < floor[0] - 15 or row["ehp"] < floor[1] - 15:
-                now, last, end, row, done = {"took": {}}, start, first, measure(first, first, stat), zero
+                steps, now, last, end, row, done = [], {"took": {}}, start, first, measure(first, first, stat), zero
             return {**row, "tested": tested, "score": round(done, 1), "res": {e: [round(first.get(e + "Resist") or 0), round(end.get(e + "Resist") or 0)] for e in (*ELEMENTS, "Chaos")},
-                    "sheets": [start.get("sheet") or {}, last.get("sheet") or {}], "took": [{"slot": s, "name": o["name"], "div": o["div"], "rare": bool(o.get("rare")),
+                    "steps": steps, "gear_only": {k: v for k, v in measure(first, alone, stat).items() if k in ("dps", "ehp")}, "sheets": [start.get("sheet") or {}, last.get("sheet") or {}], "took": [{"slot": s, "name": o["name"], "div": o["div"], "rare": bool(o.get("rare")),
                               "out": learn._name(mine[s]) if s in mine else learn._anoint(mine.get("Amulet", "")) if s == "Anoint" else ""} for s, o in now["took"].items()]}
     finally:
         for e in engines:
@@ -225,8 +265,12 @@ def words(name: str, got: Row | None) -> str:
         lines.append("You are no longer immune to " + ", ".join(got["immune_lost"]) + ". A charm or jewel can bring that back.")
     if got.get("loses"):
         lines.append("You lose: " + ", ".join(got["loses"]) + ".")
-    return "\n".join(lines + [f"- {t['slot']}: {t['name']}" + (f", {prices.words(t['div'])}" if t["div"] else "") for t in got["took"]])
+    lines += [f"- {t['slot']}: {t['name']}" + (f", {prices.words(t['div'])}" if t["div"] else "") for t in got["took"]]
+    for t in got.get("steps") or []:
+        what = f"{t['skill']}: swap the support gem {t['out']} for {t['name']}" if t["kind"] == "gem" else f"Passive tree: take off {t['out']}, put in {t['name']}"
+        lines.append(f"- Then with that gear on, {what} (DPS {t['dps']:+}%, EHP {t['ehp']:+}%)")
+    return "\n".join(lines)
 
 
 NOTE = ("I built many whole sets side by side and measured them in Path of Building, with middle rolls and gear you can use at your level. This is the best I found, not a promise that nothing beats it. "
-        "75% resistances come first. Your level, passive tree, gems, runes and jewels stay as they are. My gear shows which stats to look for on the rare items. Try it in Path of Building before you spend.")
+        "75% resistances come first. After that I tested your main skill's support gems and your passive points again with that gear on. Your level, runes and jewels stay as they are. My gear shows which stats to look for on the rare items. Try it in Path of Building before you spend.")

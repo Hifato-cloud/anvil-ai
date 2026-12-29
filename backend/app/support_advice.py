@@ -182,6 +182,8 @@ def _advise(skill: _Skill, candidates: list[dict[str, Any]]) -> dict[str, Any]:
             {
                 "take_out": sockets[place]["name"],
                 "put_in": gem["name"],
+                "place": place,
+                "gem": gem["id"],
                 "tier": gem.get("tier"),
                 "effects": _effects(gem),
                 "gain_percent": _percent(_dps(stats), _dps(stats_now)),
@@ -193,6 +195,7 @@ def _advise(skill: _Skill, candidates: list[dict[str, Any]]) -> dict[str, Any]:
 
     out: dict[str, Any] = {
         "skill": skill.active["name"],
+        "group": skill.entry["index"],
         "now": _summary(skill.base),
         "current_supports": current,
         "swaps": swaps,
