@@ -53,12 +53,12 @@ def read_page(kind: str, page: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
-async def refresh() -> dict[str, Any]:
+async def refresh(older_than: float | None = None) -> dict[str, Any]:
     """The saved prices, fetched again when they are over an hour old. Never raises: old prices beat none."""
     global _now, _failed
     async with _lock:
         have = _load()
-        if have and time.time() - have.get("at", 0) < KEEP or time.time() - _failed < RETRY:
+        if have and time.time() - have.get("at", 0) < (KEEP if older_than is None else older_than) or time.time() - _failed < RETRY:
             return have
         league = cached_league()
         try:

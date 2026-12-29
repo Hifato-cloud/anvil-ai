@@ -39,6 +39,11 @@ Open **Ask a question**, paste your build and say what you need, such as "I need
 
 It also knows what every gem, unique and named passive does, and what currency and uniques cost now. No build is needed for that.
 
+## Refresh
+**Refresh**, at the top right, gets new prices and tests your build again. Your build and your questions stay.
+
+If the AI is slow while the game is open, the game is using your graphics card. The build tests still work.
+
 ## Update
 Double-click `Update Anvil AI`. It gets the newest version from this page. Your builds, notes, settings and key stay.
 

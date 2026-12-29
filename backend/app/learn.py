@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from app import treemap
 from app.pob_engine import PobEngine
-from app.pob_gems import can_support, load_gems
+from app.pob_gems import can_support, load_gems, makes_minions, needs_minion
 from app.support_advice import _dps, _families, _wearable
 
 MAX_POINTS = 6
@@ -106,6 +106,11 @@ def _entry(details: list[Row], skill: str) -> tuple[Row, str] | None:
     return max(found, key=lambda f: (bool(f[0].get("main")), len(f[0]["gems"])), default=None)
 
 
+def _has_minion(details: list[Row], book: list[Row]) -> bool:
+    names = {g["name"] for e in details if e.get("enabled", True) for g in e["gems"] if g.get("enabled", True) and not g.get("support")}
+    return makes_minions([g for g in book if g["name"] in names and not g.get("support")])
+
+
 def _supports(mine: str, theirs: str) -> Row:
     engine = PobEngine()
     try:
@@ -131,7 +136,7 @@ def _supports(mine: str, theirs: str) -> Row:
         new = [by_name[g["name"]] for g in other[0]["gems"] if g.get("support") and g["name"] in by_name and g["name"] not in have.values()]
         tries = []
         for gem in new:
-            if not active or not can_support(gem, active):
+            if not active or not can_support(gem, active) or needs_minion(gem) and not _has_minion(my_details, gems):
                 continue
             for place, now in have.items():
                 rest = [by_name.get(n) for p, n in have.items() if p != place]
@@ -332,7 +337,8 @@ def where_to_put(mine: str, gems: list[str]) -> list[str]:
     """For each support gem: the socket of the main skill it is best in, and what comes out. Tested, not guessed."""
     engine, said = PobEngine(), []
     try:
-        main = _entry(engine.skill_details(mine) or [], "")
+        details = engine.skill_details(mine) or []
+        main = _entry(details, "")
         book = load_gems() or []
         by_name = {g["name"]: g for g in book if g.get("support")}
         if not main:
@@ -346,6 +352,9 @@ def where_to_put(mine: str, gems: list[str]) -> list[str]:
                 continue
             if name in have.values():
                 said.append(f"{name} is already in {skill}.")
+                continue
+            if needs_minion(gem) and not _has_minion(details, book):
+                said.append(f"{name} would do nothing: it needs a minion with enough life to drain, and this build has none. Leave it out.")
                 continue
             if not can_support(gem, active):
                 said.append(f"{name} does not work with {skill}, so there is no place for it there.")

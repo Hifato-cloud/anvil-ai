@@ -752,8 +752,8 @@ async def link(req: LinkRequest) -> dict[str, Any]:
 
 
 @router.get("/prices")
-async def price_bar() -> dict[str, Any]:
-    await prices.refresh()
+async def price_bar(fresh: bool = False) -> dict[str, Any]:
+    await prices.refresh(120 if fresh else None)
     return prices.top()
 
 
@@ -788,16 +788,21 @@ async def web_change(req: WebRequest) -> dict[str, Any]:
     return web.change(req.on, None if req.key is None else req.key.strip())
 
 
-async def _ask(messages: list[dict[str, Any]], limit: int = 500) -> str:
+AI_WAIT = 60  # seconds; with the game open the graphics card can be too full for the AI
+
+
+async def _ask(messages: list[dict[str, Any]], limit: int = 500, wait: float = 120) -> str:
     await start_ai()
     try:
-        async with httpx.AsyncClient(timeout=120) as client:
+        async with httpx.AsyncClient(timeout=wait) as client:
             answer = await client.post(f"{OLLAMA}/api/chat", json={
                 "model": MODEL, "stream": False, "think": False, "messages": messages,
                 "options": {"temperature": 0, "num_ctx": 12288, "num_predict": limit},
             })
             answer.raise_for_status()
             return str(answer.json()["message"]["content"]).strip()
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=503, detail="The AI is too slow right now. If your game is open, it is using your graphics card. Ask again when the game is closed.") from exc
     except Exception as exc:
         raise HTTPException(status_code=503, detail="The local AI is not ready. The check above still works without it.") from exc
 
@@ -905,7 +910,14 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
         + ("\n\nWEB PAGES\n" + "\n".join(f"- {r['title']} ({urlparse(r['url']).hostname}): {r['text']}" for r in found) if found else "")
     )
     past = [{"role": m["role"], "content": str(m.get("content", ""))[:1500]} for m in req.history[-6:] if m.get("role") in ("user", "assistant")]
-    answer = await _ask([{"role": "system", "content": system}, *past, {"role": "user", "content": text}], 700)
+    try:
+        answer = await _ask([{"role": "system", "content": system}, *past, {"role": "user", "content": text}], 700, AI_WAIT)
+    except HTTPException as exc:
+        sure = tested + [x[2:] for x in game.splitlines() if x.startswith("- ")][:3]
+        if not sure:
+            raise
+        return {"answer": "The AI could not answer in time, so here is what I tested and looked up:\n" + "\n".join(sure), "from": "Anvil AI",
+                "web_note": None, "links": [], "warning": str(exc.detail)}
     if found:
         answer = web.no_strange_links(answer)
     known = set(re.findall(r"\d+(?:\.\d+)?", (facts + text + system).replace(",", "")))
@@ -1027,6 +1039,12 @@ async def only_anvil(request: Request, call_next):  # type: ignore[no-untyped-de
                 "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
             return answer
     return JSONResponse({"detail": "Not part of Anvil AI."}, status_code=404)
+
+
+@router.get("/icon")
+async def icon() -> FileResponse:
+    """The picture Windows shows for the app's window in the taskbar."""
+    return FileResponse(PAGE.with_name("anvil.png"), media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 async def page() -> FileResponse:

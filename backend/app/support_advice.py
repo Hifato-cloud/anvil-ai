@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.pob_gems import can_support, load_gems
+from app.pob_gems import can_support, load_gems, makes_minions, needs_minion
 
 MAX_TIER = 5
 MIN_GAIN = 0.01  # smaller differences are not worth a gem
@@ -242,7 +242,8 @@ def support_advice(build_xml: str, engine: Any, skill: str | None = None, max_ti
         chosen.sort(key=lambda f: (not f[0].get("main"), -_dps(f[0].get("stats"))))
         chosen = chosen[:SKILLS_WITHOUT_NAME]
 
-    usable = usable_supports(gems, max_tier)
+    minions = makes_minions([active for _, active in found])
+    usable = [g for g in usable_supports(gems, max_tier) if minions or not needs_minion(g)]
     skills, not_measured = [], []
     for entry, active in chosen:
         if not _dps(entry.get("stats")):

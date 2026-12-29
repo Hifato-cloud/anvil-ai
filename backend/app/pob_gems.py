@@ -72,6 +72,16 @@ def can_support(support: dict[str, Any], skill: dict[str, Any]) -> bool:
     return not support.get("require") or _matches(support["require"], types)
 
 
+def makes_minions(skills: list[dict[str, Any]]) -> bool:
+    """Whether one of these skill gems gives the player a minion that can be hurt."""
+    return any({"CreatesMinion", "CreatesUndeadMinion", "Companion"} & set(s.get("types") or []) for s in skills)
+
+
+def needs_minion(support: dict[str, Any]) -> bool:
+    """Minion Pact drains a minion for its damage. Path of Building counts the damage without one."""
+    return "MinionPact" in (support.get("family") or [])
+
+
 def _shown(gem: dict[str, Any]) -> dict[str, Any]:
     keys = ["name", "type", "tags", "tier", "weapon", "description", "effects", "effects_max", "family"]
     if not gem.get("support"):
