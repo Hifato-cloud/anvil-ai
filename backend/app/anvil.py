@@ -581,8 +581,11 @@ async def _load(code: str, skill_group: int | None = None) -> dict[str, Any]:
             raw, _source = await resolve_code(code)
             root = ET.fromstring(decode_pob_xml(raw))
             head = root.find("Build")
-            if head is not None:
+            if head is not None and head.get("mainSocketGroup") != str(skill_group):
                 head.set("mainSocketGroup", str(skill_group))
+                for stat in head.findall("PlayerStat"):  # those numbers were for the other skill
+                    if "DPS" in (stat.get("stat") or ""):
+                        head.remove(stat)
             code = base64.urlsafe_b64encode(zlib.compress(ET.tostring(root))).decode()
         return await import_pob2_build(code.strip())
     except ValueError as exc:
