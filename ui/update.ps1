@@ -5,7 +5,7 @@ $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $Root = Split-Path -Parent $PSScriptRoot
 $Python = Join-Path $Root "backend\.venv\Scripts\python.exe"
-$Address = "https://github.com/Hifato-cloud/anvil-ai/archive/refs/heads/main.zip"
+$Address = "https://github.com/anvil-ai-app/anvil-ai/archive/refs/heads/main.zip"
 function Say($text, $color = "Gray") { Write-Host "  $text" -ForegroundColor $color }
 
 Write-Host ""
