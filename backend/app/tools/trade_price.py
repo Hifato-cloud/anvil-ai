@@ -10,7 +10,8 @@ While it is off nothing is sent at all; every successful result carries a
 ``disclosure`` saying the same.
 
 GGG locks an IP out for minutes when it goes past a trade rate limit, so this
-module never queues or waits. Before every price check it works out, from the
+module never queues, and only waits out a pause of a few seconds
+(``SHORT_PAUSE_SECONDS``). Before every price check it works out, from the
 limits the API itself reports in ``X-Rate-Limit-*`` headers, whether the whole
 check fits inside this tool's share of every rule (``BUDGET_SHARE``; the rest is
 left for the user's own browsing) and inside its own cap of new checks per
@@ -49,12 +50,14 @@ FETCH_BATCH = 10  # the fetch endpoint takes at most 10 ids per request
 LISTINGS_TO_READ = 20  # -> two fetch requests
 CHEAPEST_SHOWN = 10
 CACHE_TTL_SECONDS = 5 * 60
-# Share of every rate-limit rule this tool may use. The other half stays free for the
+# Share of every rate-limit rule this tool may use. The rest stays free for the
 # user's own searches in the browser, which count against the same limits.
-BUDGET_SHARE = 0.5
+BUDGET_SHARE = 0.8
 # Own cap on price checks that actually send requests (cache hits do not count).
-MAX_CHECKS_PER_MINUTE = 6
+MAX_CHECKS_PER_MINUTE = 12
 CHECK_WINDOW_SECONDS = 60.0
+# A pause up to this long is waited out before the check; a longer one is answered with "try again in N".
+SHORT_PAUSE_SECONDS = 3.0
 # After HTTP 403/503 or a non-JSON body (Cloudflare challenge page) nothing is sent for this long.
 BLOCK_BACKOFF_SECONDS = 5 * 60
 REQUEST_TIMEOUT_SECONDS = 15.0
@@ -264,19 +267,20 @@ class RateGuard:
             # The server's count also includes requests made elsewhere from this IP (the trade site
             # in a browser, other tools): trust it for as long as its window can still hold them.
             server_hits = next((h for h, p, _ in reported if p == period), 0) if now - reported_at < period else 0
-            used = max(len(ours), server_hits)
+            # Our own requests are part of that count and leave the window at their own times; only the
+            # rest is somebody else's, with an unknown time: held for a full period after the report.
+            ours_then = sum(1 for t in sent if t <= reported_at and reported_at - t < period)
+            held = sorted(ours + [reported_at] * max(0, server_hits - ours_then))
+            used = len(held)
             allowed = budget(limit)
             if used + count <= allowed:
                 continue
             if count > allowed:
                 # can never fit in this rule's share: wait a full window rather than pretend
                 free_at = now + period
-            elif len(ours) >= server_hits and ours:
-                # oldest requests have to leave the window until `count` fit
-                must_expire = used + count - allowed
-                free_at = ours[min(must_expire, len(ours)) - 1] + period
             else:
-                free_at = reported_at + period
+                # the oldest requests have to leave the window until `count` fit
+                free_at = held[used + count - allowed - 1] + period
             wait = max(wait, free_at - now)
         return wait
 
@@ -645,6 +649,31 @@ def _before_sending(guard: RateGuard, keys: list[str], link: dict[str, Any] | No
     return None
 
 
+async def _wait_out_short_pause(guard: RateGuard, key: str) -> None:
+    """Sleep until a check fits, if that takes SHORT_PAUSE_SECONDS at most. Never after the site refused us.
+
+    Sleeps without holding the lock, and only decides when to look again: the check itself still
+    asks the guard, so another process taking the free place cannot push us over a limit.
+    """
+    left = SHORT_PAUSE_SECONDS
+    while True:
+        async with _lock, _process_lock(guard):
+            guard.load()
+            now = guard.clock()
+            hit = guard.cache.get(key)
+            if guard.state_error or (hit and now - hit[0] < CACHE_TTL_SECONDS):
+                return
+            if any(until > now for until in guard.blocked_until.values()):
+                return
+            fetches = math.ceil(LISTINGS_TO_READ / FETCH_BATCH)
+            wait = max(guard.wait_needed("search", 1), guard.wait_needed("fetch", fetches), guard.check_wait())
+        if wait <= 0 or wait > left:
+            return
+        pause = wait + 0.05
+        await asyncio.sleep(pause)
+        left -= pause
+
+
 async def price_check(
     spec: dict[str, Any],
     *,
@@ -652,13 +681,14 @@ async def price_check(
     guard: RateGuard = GUARD,
     data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Price-check the search a trade link would open. Never waits on a rate limit: it refuses instead."""
+    """Price-check the search a trade link would open. Waits out a short pause; refuses on a longer one."""
     data = data or _memory_trade_data()
     if not price_check_enabled():
         return _disabled(spec, data)
 
     spec_key = "spec:" + json.dumps(spec, sort_keys=True, default=str)
     try:
+        await _wait_out_short_pause(guard, spec_key)
         if data is None:
             # Building the query needs the trade data, which may have to be downloaded. First see,
             # without any network access, whether this check is cached or would be refused anyway.
