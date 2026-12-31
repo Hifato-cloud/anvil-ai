@@ -20,8 +20,9 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator, ValidationError
 
@@ -2408,6 +2409,12 @@ async def update_on_close_endpoint():
 # Anvil AI: its own page and checks. Every other address of the first app is closed
 app.include_router(anvil.router)
 app.include_router(ingame.router)
+@app.exception_handler(RequestValidationError)
+async def _bad_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Says what was wrong, never what was sent: it could hold a key."""
+    return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg") if k in e} for e in exc.errors()]}, status_code=422)
+
+
 app.middleware("http")(anvil.only_anvil)
 app.add_api_route("/", anvil.page, include_in_schema=False)
 

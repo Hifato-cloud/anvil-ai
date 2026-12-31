@@ -26,7 +26,7 @@ This is version 0.2, a test version.
 2. Double-click **Setup Anvil AI**. It shows what your PC still needs and asks once. Say yes and it installs it all: Path of Building for PoE 2, Python, the app's parts and the free AI. When the Path of Building installer opens, press Next until it is done.
 3. Anvil AI opens by itself. Later, open it from your desktop.
 
-All of it is free. Everything together is a download of about 9 to 11 GB, and most of that is the AI. You can say no to the AI: build checks, leveling and prices work without it.
+All of it is free. Everything together is a download of about 9 to 11 GB, and most of that is the AI. You can say no to the AI: build checks, leveling and prices work without it. You can also skip it and use your own AI key instead.
 
 Windows may warn you, because this is a small free tool without a paid signature. The code is all here to read. If you are not sure, don't run it.
 
@@ -95,11 +95,11 @@ Type "I want more EHP, my budget is 5 divines" and it gives you one best pick wi
 
 ## Is it safe?
 - No account, no login, no password. It never asks for your Path of Exile login.
-- No tracking. Your builds and notes stay on your PC. So do your questions, unless you turn on web search. "Delete my data" removes them.
+- No tracking. Your builds and notes stay on your PC. So do your questions, unless you turn on web search or pick an AI that is not on your PC. "Delete my data" removes them, and your AI keys.
 - It only answers your own PC, not other computers or websites.
 - The loot filter button only adds its own filter and sound files to your Path of Exile 2 folder.
 - It never plays for you or buys anything. The in-game window presses the game's own copy key once each time you press yours.
-- It contacts pathofexile.com for the lists behind trade links and for live prices if you turn them on, web.poecdn.com (the game maker's own site) for the castle list when you open Castles, poe.ninja for prices, poe2wiki.net for item details and pictures, tavily.com if you turn on web search (it sees your question, class and main skill), and pobb.in, pob.codes, poe2db.tw, rentry.co or pastebin.com if you paste their links. Setup downloads the app's parts from the Python package site.
+- It contacts pathofexile.com for the lists behind trade links and for live prices if you turn them on, web.poecdn.com (the game maker's own site) for the castle list when you open Castles, poe.ninja for prices, poe2wiki.net for item details and pictures, tavily.com if you turn on web search (it sees your question, class and main skill), api.anthropic.com if you pick Claude, the address you type if you pick another AI, and pobb.in, pob.codes, poe2db.tw, rentry.co or pastebin.com if you paste their links. Setup downloads the app's parts from the Python package site.
 
 ## How to use each part
 Press a line to open it.
@@ -144,6 +144,27 @@ A build code is a photo of your character on the day you copied it. Copy the new
 **Refresh**, at the top right, gets new prices and tests your build again. Your build and your questions stay.
 
 If the AI is slow while the game is open, the game is using your graphics card. The build tests still work.
+
+</details>
+
+<details>
+<summary><b>Use your own AI key</b></summary>
+
+The free AI on your PC is the default. If you have a key for a stronger AI, you can use that instead.
+
+1. Open Ask a question and find **Which AI answers**.
+2. Pick **Claude**, or **Any other AI** (OpenAI, Gemini, Groq, OpenRouter, LM Studio, or any service that works the same way as OpenAI's).
+3. Paste your key and press **Test and use**. The key is saved only if the test works.
+
+Good to know:
+
+- Your AI service charges you, not Anvil AI. The app shows the tokens after each answer, and a cost estimate for Claude. It stops at 100 questions a day until you change that.
+- The service gets your question, the recent chat, facts from your build and notes, and any screenshot you add.
+- The key is locked with your Windows account and stays on your PC. Never put a key in a chat, a screenshot or a bug report.
+- The AI can look things up, test changes on a copy of your build and check prices. It cannot open files or run programs.
+- Claude needs one small add-on, which the app gets when you press the button.
+- Not every service and model has been tested, so use other AIs at your own risk.
+- To go back, pick **Free AI on this PC**.
 
 </details>
 

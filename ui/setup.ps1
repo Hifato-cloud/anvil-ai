@@ -79,16 +79,24 @@ if (-not $python) { $need += "Python 3.12, runs the app (about 26 MB)" }
 if (-not (Test-Path $VenvPython) -or $Pretend) { $need += "Anvil AI's own parts, kept in this folder (about 150 MB)" }
 $ai = @()
 if (-not $ollama) { $ai += "Ollama, the free program that runs the AI on this PC (about 2 GB)" }
-if (-not $haveModel) { $ai += "Gemma, the AI model picked for your $(if ($card) { "$card GB " })graphics card (about $($Models[$Model]))" }
+if (-not $haveModel) { $ai += "Gemma, the free AI model picked for your $(if ($card) { "$card GB " })graphics card (about $($Models[$Model]))" }
 
 $wantApp = $true; $wantAi = $false
+# Someone who already uses their own AI key is not asked about the big download again
+$ownAi = $false
+try { $ownAi = (Get-Content (Join-Path $Root "backend\data\anvil_ai.json") -Raw -ErrorAction Stop | ConvertFrom-Json).engine -in "claude", "other" } catch { }
+if ($ownAi) { $ai = @() }
 if ($need -or $ai) {
     Say "This PC still needs:"
     foreach ($x in $need + $ai) { Say "  - $x" White }
     Write-Host ""
     Say "They come from their makers' own pages. Saying yes also accepts their licences."
-    if (Ask "Install all of it?") { $wantAi = $true }
-    elseif ($ai -and $need -and (Ask "Install it without the AI? Build checks and prices still work")) { }
+    if ($ai) {
+        Say "The AI is free, but it is the big part. You can skip it and use your own key later,"
+        Say "for Claude, OpenAI, Gemini or another AI. Type it in the app, never here."
+    }
+    if (Ask "Install all of it?") { $wantAi = -not $ownAi }
+    elseif ($ai -and $need -and (Ask "Install it without the free AI? Build checks and prices still work")) { }
     elseif (-not $NoQuestions) { $wantApp = -not $need }
     if (-not $wantApp) { Say "Nothing was installed."; exit 0 }
 }
@@ -155,7 +163,11 @@ if ($haveModel) {
     Set-Content -Path $ModelFile -Value $Model -Encoding ASCII
     Say "4/4 Local AI: ready ($Model)" Green
 }
-elseif (-not $Pretend) { Say "4/4 The AI is not installed. Everything else works. Run this again to add it." }
+elseif ($ownAi) { Say "4/4 You use your own AI key, so the free AI was skipped." Green }
+elseif (-not $Pretend) {
+    Say "4/4 The free AI is not installed. Everything else works. Run this again to add it,"
+    Say "or use your own AI key: in the app, open Ask a question, then Which AI answers."
+}
 
 if (-not $NoShortcut -and -not $Pretend) {
     $shell = New-Object -ComObject WScript.Shell

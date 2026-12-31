@@ -17,3 +17,4 @@ backend/data/anvil_model.txt
 backend/data/anvil_web*
 backend/data/anvil_updates_off
 backend/data/anvil_bad_update.txt
+backend/data/anvil_ai*
