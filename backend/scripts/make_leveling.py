@@ -14,7 +14,8 @@ from xml.sax.saxutils import escape
 
 from app import anvil, know, treemap
 from app.bases import base_of, bases, level_needed
-from app.leveling import DATA_FILE, RARES_FROM, SETUPS, STEPS, gem_level, tested_skill, unlock
+from app.leveling import DATA_FILE, RARES_FROM, SETUPS, STEPS, beside, gem_level, tested_skill, unlock, weapons_at
+from app.leveling_fast import KIT, STAGES
 from app.pob_engine import PobEngine, installed_pob2_stamp
 from app.pob_gems import can_support, load_gems
 from app.support_advice import _dps, _families, _is_conditional, usable_supports
@@ -97,6 +98,11 @@ def speed(text: str, level: int) -> tuple[float, float]:
     return move, xp
 
 
+def _damage(stats: dict[str, Any] | None) -> float:
+    """Damage a second. Skills that only burn, like Incinerate, have it in another number."""
+    return _dps(stats) or float((stats or {}).get("TotalDotDPS") or 0)
+
+
 def score(base: dict[str, Any], new: dict[str, Any], text: str, level: int) -> dict[str, float]:
     dps = (_dps(new) / _dps(base) - 1) * 100 if _dps(base) else 0.0
     ehp = (new.get("TotalEHP", 0) / base["TotalEHP"] - 1) * 100 if base.get("TotalEHP") else 0.0
@@ -114,6 +120,10 @@ def fits(stats: dict[str, Any], base: dict[str, Any]) -> bool:
 BY_TEXT = {
     "Herald of Ash": {"Searing Flame III": "much stronger burn", "Magnified Area II": "bigger explosion", "Fire Mastery": "+1 skill level", "Eternal Flame II": "burns twice as long", "Ignite III": "burns faster"},
     "Herald of Thunder": {"Lightning Attunement": "more lightning damage", "Elemental Armament II": "more lightning damage", "Lightning Mastery": "+1 skill level", "Chaos Attunement": "adds chaos damage", "Magnified Area II": "bigger bolts"},
+    "Herald of Ice": {"Cold Attunement": "more cold damage", "Elemental Armament II": "more cold damage", "Cold Mastery": "+1 skill level", "Chaos Attunement": "adds chaos damage"},
+    "Herald of Blood": {"Magnified Area II": "bigger explosion", "Brutality II": "more physical damage", "Execute III": "more damage to enemies on low life", "Culling Strike II": "kills enemies that are nearly dead", "Close Combat II": "more damage up close"},
+    "Rolling Slam": {"Brutality II": "more physical damage", "Fist of War III": "a much stronger hit every 10 seconds", "Rapid Attacks II": "faster", "Magnified Area II": "bigger area", "Heft": "higher top damage"},
+    "Shockwave Totem": {"Urgent Totems II": "placed much faster", "Hardy Totems II": "the totem lives longer", "Heavy Swing": "hits harder", "Prolonged Duration II": "lasts longer", "Efficiency II": "costs less mana"},
 }
 
 
@@ -136,7 +146,8 @@ def best_supports(engine: PobEngine, name: str, setup: dict[str, Any], level: in
     gems = {g["name"]: g for g in reversed(load_gems())}
     use = use or tested_skill(setup, level)
     skill = gems[use]
-    chosen = [newest(n, gems, skill) for n in setup["helps"] if can_support(gems[n], skill)] if use == tested_skill(setup, level) else []
+    named = KIT.get(use) or (setup["helps"] if use == tested_skill(setup, level) else [])
+    chosen = [newest(n, gems, skill) for n in named if can_support(gems[n], skill)][:SOCKETS]
     guide, dps, why = set(chosen), 0.0, {}
     good = [g for g in usable_supports(load_gems(), 5) if allowed(g, skill)]
     useful = BY_TEXT.get(use, USEFUL)
@@ -145,13 +156,13 @@ def best_supports(engine: PobEngine, name: str, setup: dict[str, Any], level: in
         taken = set().union(*(_families(gems[c]) for c in chosen)) if chosen else set()
         left = [g for g in good if g["name"] not in chosen and not _families(g) & taken and (not _is_conditional(g) or g["name"] in useful)]
         answer = engine.try_supports(build(name, setup, level, chosen, worn, use), 1, [[{"index": len(chosen) + 2, "gem": g["id"]}] for g in left], 60) if left else None
-        dps = _dps((answer or {}).get("base"))
-        gains = [(_dps(r), g["name"]) for r, g in zip((answer or {}).get("results") or [], left) if r and not _is_conditional(g)]
+        dps = _damage((answer or {}).get("base"))
+        gains = [(_damage(r), g["name"]) for r, g in zip((answer or {}).get("results") or [], left) if r and not _is_conditional(g)]
         if dps and gains and max(gains)[0] > dps * 1.001:
             dps, pick = max(gains)
         else:
             after = dict(zip((g["name"] for g in left), (answer or {}).get("results") or [None] * len(left)))
-            helps = [n for n in after if n in useful and (not dps or _dps(after[n]) >= dps * 0.99)]
+            helps = [n for n in after if n in useful and (not dps or _damage(after[n]) >= dps * 0.99)]
             if not helps:
                 break
             pick = min(helps, key=order.index)
@@ -168,14 +179,15 @@ def measure(name: str) -> tuple[str, dict[str, Any]]:
     uniques = [(n, t, bases()[base_of(t)], level_needed(t)) for n, t in anvil._uniques()]
     try:
         for level in STEPS:
+            kinds = weapons_at(setup, level)
             weapon_mods = ("40% increased Spell Damage",) if caster else ("50% increased Physical Damage",)
-            worn = {"Weapon": plain(setup["weapons"][0], None, level, grants, weapon_mods)}
+            worn = {"Weapon": plain(kinds[0], None, level, grants, weapon_mods)}
             for kind in ("Helmet", "Body Armour", "Gloves", "Boots"):
                 worn[KIND[kind]] = plain(kind, sub, level) or plain(kind, SUB[setup["stats"][0]], level)
             supports, _ = best_supports(engine, name, setup, level, worn)
             names = [s["name"] for s in supports]
             until = STEPS[STEPS.index(level) + 1] - 1 if level < STEPS[-1] else level
-            others = {n: best_supports(engine, name, setup, max(level, unlock(n)), worn, n)[0] for n, _ in setup["also"] if unlock(n) <= until}
+            others = {n: best_supports(engine, name, setup, max(level, unlock(n)), worn, n)[0] for n, _role, _why in beside(setup, level, until)}
             slots: dict[str, list[dict[str, Any]]] = {}
 
             def trial(slot: str, text: str) -> dict[str, float] | None:
@@ -188,7 +200,7 @@ def measure(name: str) -> tuple[str, dict[str, Any]]:
             for wave in (("Weapon",), ("Off hand",), ("Helmet", "Body", "Gloves", "Boots", "Amulet", "Ring", "Belt")):
                 xml = build(name, setup, level, names, worn)
                 for n, text, base, need in uniques:
-                    slot = "Weapon" if base["type"] in setup["weapons"] else KIND.get(base["type"])
+                    slot = "Weapon" if base["type"] in kinds else KIND.get(base["type"])
                     if slot not in wave or need > level or (slot == "Weapon" and grants and grants not in base["text"] + text):
                         continue
                     row = trial(slot, text)
@@ -201,9 +213,9 @@ def measure(name: str) -> tuple[str, dict[str, Any]]:
             out[str(level)] = {"supports": supports, "others": others, "slots": {k: v for k, v in slots.items() if v}}
             if level >= RARES_FROM:
                 found = {}
-                plain_weapon = {**worn, "Weapon": plain(setup["weapons"][0], None, level, grants, weapon_mods)}
+                plain_weapon = {**worn, "Weapon": plain(kinds[0], None, level, grants, weapon_mods)}
                 for slot, mods in rares(caster, level).items():
-                    kind = {"Weapon": setup["weapons"][0], "Body": "Body Armour"}.get(slot, slot)
+                    kind = {"Weapon": kinds[0], "Body": "Body Armour"}.get(slot, slot)
                     text = plain(kind, None if slot in ("Weapon", "Amulet", "Ring", "Belt") else sub, level, grants if slot == "Weapon" else "", mods)
                     xml = build(name, setup, level, names, plain_weapon if slot == "Weapon" else worn)
                     row = trial(slot, text) if text else None
@@ -215,13 +227,40 @@ def measure(name: str) -> tuple[str, dict[str, Any]]:
         engine.shutdown()
 
 
+def measure_stage(key: str) -> tuple[str, dict[str, Any]]:
+    """A fixed stage: five supports for every skill, what the main skill does, and the attributes the set needs."""
+    stage, engine, texts, level = STAGES[key], PobEngine(), dict(anvil._uniques()), STAGES[key]["level"]
+    name = "Warrior" if key.startswith("titan") else "Witch"
+    setup = SETUPS[name]
+    worn: dict[str, str] = {}
+    for slot, unique, _why in stage["gear"]:
+        if unique and level_needed(texts[unique]) <= stage.get("until", level) and slot not in worn:
+            worn[slot] = texts[unique]
+    for slot, (kind, mods) in stage.get("rare", {}).items():
+        worn[slot] = plain(kind, None, level, "", mods)
+    try:
+        skills, needs, main = {}, {"Str": 0, "Dex": 0, "Int": 0}, 0.0
+        for n, role, _why in stage["skills"]:
+            at = max(level, unlock(n))
+            skills[n], dps = best_supports(engine, name, setup, at, worn, n)
+            base = (engine.try_supports(build(name, setup, at, [s["name"] for s in skills[n]], worn, n), 1, [], 60) or {}).get("base") or {}
+            needs = {k: max(v, round(base.get("Req" + k, 0))) for k, v in needs.items()}
+            main = dps if role == "main" else main
+        return key, {"skills": skills, "needs": needs, "dps": round(main)}
+    finally:
+        engine.shutdown()
+
+
 def main() -> None:
-    started, wanted = time.time(), sys.argv[1:] or list(SETUPS)
+    """No names: every class and every stage. "stages" alone: only the stages."""
+    started, wanted = time.time(), sys.argv[1:] or [*SETUPS, "stages"]
+    old = json.loads(DATA_FILE.read_text(encoding="utf-8")) if DATA_FILE.is_file() else {}
     with ThreadPoolExecutor(5) as pool:
-        done = dict(pool.map(measure, wanted))
-    old = json.loads(DATA_FILE.read_text(encoding="utf-8")).get("classes", {}) if DATA_FILE.is_file() else {}
-    DATA_FILE.write_text(json.dumps({"stamp": str(installed_pob2_stamp()).split("|", 1)[-1], "classes": {**old, **done}}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"{len(done)} classes in {time.time() - started:.0f} seconds")
+        classes = dict(pool.map(measure, [w for w in wanted if w != "stages"]))
+        stages = dict(pool.map(measure_stage, STAGES)) if "stages" in wanted else old.get("stages", {})
+    done = {"stamp": str(installed_pob2_stamp()).split("|", 1)[-1], "classes": {**old.get("classes", {}), **classes}, "stages": stages}
+    DATA_FILE.write_text(json.dumps(done, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"{len(classes)} classes, {len(stages)} stages in {time.time() - started:.0f} seconds")
 
 
 if __name__ == "__main__":

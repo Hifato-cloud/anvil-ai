@@ -1,28 +1,63 @@
+<div align="center">
+
 # Anvil AI
 
-A free Windows helper for Path of Exile 2 builds. Paste your build, and it tests your gear, gems, passive tree, runes, soul cores, jewels and every unique in the game. Then it shows what to change first.
+**Paste your Path of Exile 2 build. See what to change first.**
 
-It uses AI to explain the results and answer your questions. Path of Building does the maths.
+A free Windows app that tests your gear, gems, passive tree and every unique in the game on your own build.
+
+### [Download Anvil AI (ZIP)](https://github.com/anvil-ai-app/anvil-ai/archive/refs/heads/main.zip)
+
+Free. No account. Updates itself each time you open it.
+
+![Your build checked, with the best changes under it](pictures/upgrades.png)
+
+</div>
+
+## What is it?
+Anvil AI is a desktop app for Path of Exile 2. You paste a build code and it tries changes on your character, one at a time. Then it tells you what to put in, what to take out, how much DPS and EHP you gain, and the price when there is one.
+
+[Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) does all the maths. A free AI on your own PC explains the results and answers your questions.
 
 This is version 0.2, a test version.
 
-![The start page](pictures/start.png)
+## Download and start
+1. **[Download the ZIP](https://github.com/anvil-ai-app/anvil-ai/archive/refs/heads/main.zip)** and unzip it to a normal folder, such as `C:\AnvilAI`.
+2. Double-click **Setup Anvil AI**. It shows what your PC still needs and asks once. Say yes and it installs it all: Path of Building for PoE 2, Python, the app's parts and the free AI. When the Path of Building installer opens, press Next until it is done.
+3. Anvil AI opens by itself. Later, open it from your desktop.
+
+All of it is free. Everything together is a download of about 9 to 11 GB, and most of that is the AI. You can say no to the AI: build checks, leveling and prices work without it.
+
+Windows may warn you, because this is a small free tool without a paid signature. The code is all here to read. If you are not sure, don't run it.
+
+## Updates
+**Just open the app.** It looks for a new version on this page and puts it in by itself. Your builds, notes, settings and key stay. If a new version does not work, the old one is put back.
 
 ## What it does
 
 ### Make your build stronger
-- **Check everything:** paste your build once. It tries upgrades for each slot, one at a time, and lists the best ones. Every suggestion says what to put in, what to take out, the DPS and EHP before and after, and the price when there is one.
-- **Four tabs:** Free (what you can do now), Budget (type your limit), Big spends (no limit), and Ceiling (the most your build can do, and what it costs).
-- **Best full set:** in Budget, press "Find my best full set". It builds many whole sets of uniques and an anoint inside your limit and brings resistances as close to 75% as it can. Then it tests your support gems and passive points again with that gear on.
-- **Timeless jewels:** it looks up every number of Heroic Tragedy and Undying Hate for the jewel sockets you already have. Then Path of Building tests the best ones on your build, and you get a trade link for them.
-- **Anoints:** every anoint is tried on your amulet, with what the liquid emotions cost.
-- **My gear:** your DPS, EHP, resistances, crit chance and what you are immune to, with everything your build wears.
-- **Passive tree:** the whole tree for every class and ascendancy. Your own points light up in gold. It only moves points you already have: red glows where to take one out, green where to put it in.
-- **Learn from a top player:** paste the build of someone who plays your skill. It finds where their damage comes from, tests their gear, gems, jewels, anoint and passive points on your build, and shows the best changes together.
+- **Check everything:** tries upgrades for each slot and lists the best ones, sorted into Free, Budget, Big spends and Ceiling (the most your build can do).
+- **Best full set:** builds whole sets inside your budget, brings resistances as close to 75% as it can, then tests your support gems and passive points again with that gear on.
+- **Anoints and timeless jewels:** tries every anoint, and looks up every number of Heroic Tragedy and Undying Hate for the jewel sockets you have.
+- **Learn from a top player:** paste the build of someone who plays your skill and see which of their choices help yours.
 
-### Level a new character
-- **Leveling page:** pick one of 10 classes. For each stretch of levels up to 80 you get the skill, its support gems and the best gear, with prices, a cheaper pick and trade links. Up to level 60 it looks at uniques first. After that it takes whatever is best.
-- **Loot filters:** one button puts a filter for your class in the game. There are three:
+### See your whole character
+Your DPS, EHP, resistances, crit chance and what you are immune to, with everything you wear.
+
+![My gear](pictures/gear.png)
+
+### Fix your passive tree
+Your points light up in gold. Red glows where to take a point out, green where to put it in.
+
+![The passive tree with points to move](pictures/tree.png)
+
+### Level a new character fast
+Pick one of 10 classes. You get the ways to level it, best one first, up to level 80. Each step shows every skill to use (main attack, finisher, shout, herald, curse), the supports for each one, how to play it, and the gear to wear with prices and trade links.
+
+![The leveling page](pictures/leveling.png)
+
+### Loot filters
+One button puts a filter for your class in the game. There are three:
 
 | Filter | What you see |
 |---|---|
@@ -33,89 +68,14 @@ This is version 0.2, a test version.
 - **Filter sounds:** common currency such as a Chaos Orb always makes the same short coin sound. High-value drops, such as a Mirror, a Divine Orb or a Perfect Chaos Orb, say their name. The sounds are short, so many drops at once are easier to hear.
 
 ### While you play
-- **In-game window:** point at an item and press Ctrl+D. It shows if the item is better for your build and, if you turn live prices on, what others ask for it. You can add or remove stats.
+- **In-game window:** point at an item and press Ctrl+D. It shows if the item is better for your build and, if you turn live prices on, what others ask for it.
 - **Test an item:** paste an item from the game, or a screenshot, and see if it is better for you.
 - **Prices:** currency, runes, anoints and uniques, from poe.ninja.
 
-### Ask it anything
-- **Ask questions:** a free AI on your own PC explains the results and answers follow-ups.
-- **Web search:** if you turn it on, the AI also looks on Maxroll, Mobalytics, Reddit, YouTube and the wiki, and shows the links.
-- **Memory:** it saves your checks and notes on your PC and uses them in its answers.
-
-[Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) does all the maths. The AI only explains the results.
-
-## How to start
-1. On this page press Code, then Download ZIP. Unzip it to a normal folder, such as `C:\AnvilAI`.
-2. Double-click `Setup Anvil AI`. It shows what your PC still needs and asks once. Say yes and it installs it all: Path of Building for PoE 2, Python, the app's parts, and the free AI. When the Path of Building installer opens, press Next until it is done.
-3. Anvil AI opens by itself. Later, open it from your desktop.
-
-All of it is free. Everything together is a download of about 9 to 11 GB, and most of that is the AI. You can say no to the AI: build checks and prices work without it.
-
-Windows may warn you, because this is a small free tool without a paid signature. The code is all here to read. If you are not sure, don't run it.
-
-The AI runs on your own graphics card. Setup picks the model: Gemma 4 E4B (6.6 GB) for most cards, or the smarter Gemma 4 12B (7.7 GB) for cards with 16 GB or more.
-
-## Ask a question
-Open **Ask a question**, paste your build and say what you need, such as "I want more EHP, my budget is 5 divines". Then keep asking: "What gem do I take out?" It gives you one best pick, with DPS and EHP before and after, the price and the steps. If you name no budget, it asks for a number, then shows the best single buy and the best set for that money. Ask "What is my build's ceiling?" to see the most DPS and EHP gear can give it, and what that costs. If it does not know what you want, it asks. It tests the gem or unique you name on your build and tells you what comes out.
-
-It also knows what every gem, unique and named passive does, and what currency and uniques cost now. No build is needed for that.
-
-## What it saves
-A small database file on your PC (`backend/data/anvil.db`) keeps your test results and each day's prices. A build you checked before opens much faster, prices show what they were a few days ago, and **My notes** shows what worked on more than one of your builds. It is never sent anywhere. **Delete my data** under **Is this safe?** removes it.
-
-## My gear
-Your gear is laid out like in the game, with runes in their sockets and the jewels from your passive tree. Point at an item to see its stats, the best upgrade I tested, what to take out, and the price. Click an item to keep that open.
-
-## Changed your gear in the game?
-A build code is a photo of your character on the day you copied it. Copy the new code from poe.ninja, then press **Update my build** at the top.
-
-## Refresh
-**Refresh**, at the top right, gets new prices and tests your build again. Your build and your questions stay.
-
-If the AI is slow while the game is open, the game is using your graphics card. The build tests still work.
-
-## Update
-Anvil AI updates itself. Each time you open it, it looks for a new version on this page and puts it in. Your builds, notes, settings and key stay. If a new version does not work, the old one is put back.
-
-You can turn this off under **Is this safe?** Then double-click `Update Anvil AI` when you want the newest version.
-
-No `Update Anvil AI` in your folder? Then you have the first version. Double-click `Stop Anvil AI`, download the ZIP again, and extract it over the same folder. Choose to replace the files.
-
-## Load your build
-1. Get a build code. On poe.ninja, open your character and copy its Path of Building code. In Path of Building, use Import/Export, Generate, Copy.
-2. In Anvil AI, open My build and press Paste. Then press Check everything. Most builds take 10 to 25 seconds.
-3. Open My gear to see what you wear, and the lists to see what to change.
-
-Anvil AI can't load a character by name. That needs a login from Grinding Gear Games, and they are not taking new apps right now.
-
-## Let the AI search the web
-1. Open Ask a question and turn on Web search. It is off until you do.
-2. Ask your question. The links it used show under the answer.
-3. It works without a key, but only for a few searches, then it needs a break of up to 10 minutes. For more, make a free account at [app.tavily.com](https://app.tavily.com), copy your key, and paste it under "Add your free key". It is free for 1,000 searches a month, with no card.
-
-Web pages can be old or wrong. The numbers from your own build check are the ones to trust.
-
-**See what top players do:** open Compare builds and press the poe.ninja link. Pick a player, copy their Path of Building code, paste it back, and press Test it on my build. Every change says what to put in and what to take out. Show both trees colours the passive tree: green to add, red to take off, gold for points you both have. The app does not read player builds from poe.ninja by itself, because poe.ninja does not offer them to outside tools.
-
-## Put a loot filter in the game
-1. Open Leveling and pick your class.
-2. Pick Leveling, Mid game or End game, and press the "Put the ... filter in my game" button.
-3. In Path of Exile 2, open Options and pick the new Anvil filter as your item filter. The app shows the steps.
-
-It never changes a filter it did not make. The filter uses the prices of the day you made it, so press the button again now and then.
-
-## Check prices in the game
-1. In Path of Exile 2, set the display to Windowed Fullscreen.
-2. In Anvil AI, open In game and turn on the window. Turn on live prices too if you want prices for rare items. Read the warning below first.
-3. In the game, point at an item and press Ctrl+D. You can pick Ctrl+Z, F4 or F7 instead.
-4. For a closer price, click a stat to use it or leave it out, change its number, or press Add a stat. Then press Search again.
-5. Press Escape or click outside to close it.
-
-Prices are what sellers ask, not what items sold for.
-
 ![The price check, shown with example items](pictures/price-check.png)
 
-**Before you turn on live prices:** they read the trade site through an address that is not in the game maker's public documents. Their [rules](https://www.pathofexile.com/developer/docs) say using such addresses is against their terms. Other price checkers work the same way, but it is your account and your choice. It is off until you turn it on.
+### Ask it anything
+Type "I want more EHP, my budget is 5 divines" and it gives you one best pick with the steps. If you turn on web search, it also looks on Maxroll, Mobalytics, Reddit, YouTube and the wiki, and shows the links.
 
 ## Is it safe?
 - No account, no login, no password. It never asks for your Path of Exile login.
@@ -125,13 +85,114 @@ Prices are what sellers ask, not what items sold for.
 - It never plays for you or buys anything. The in-game window presses the game's own copy key once each time you press yours.
 - It contacts pathofexile.com for the lists behind trade links and for live prices if you turn them on, poe.ninja for prices, poe2wiki.net for item details and pictures, tavily.com if you turn on web search (it sees your question, class and main skill), and pobb.in, pob.codes, poe2db.tw, rentry.co or pastebin.com if you paste their links. Setup downloads the app's parts from the Python package site.
 
+## How to use each part
+Press a line to open it.
+
+<details>
+<summary><b>Load your build</b></summary>
+
+1. Get a build code. On poe.ninja, open your character and copy its Path of Building code. In Path of Building, use Import/Export, Generate, Copy.
+2. In Anvil AI, open My build and press Paste. Then press Check everything. Most builds take 10 to 25 seconds.
+3. Open My gear to see what you wear, and the lists to see what to change.
+
+Anvil AI can't load a character by name. That needs a login from Grinding Gear Games, and they are not taking new apps right now.
+
+</details>
+
+<details>
+<summary><b>Ask a question</b></summary>
+
+Open **Ask a question**, paste your build and say what you need, such as "I want more EHP, my budget is 5 divines". Then keep asking: "What gem do I take out?" It gives you one best pick, with DPS and EHP before and after, the price and the steps. If you name no budget, it asks for a number, then shows the best single buy and the best set for that money. Ask "What is my build's ceiling?" to see the most DPS and EHP gear can give it, and what that costs. If it does not know what you want, it asks. It tests the gem or unique you name on your build and tells you what comes out.
+
+It also knows what every gem, unique and named passive does, and what currency and uniques cost now. No build is needed for that.
+
+</details>
+
+<details>
+<summary><b>My gear</b></summary>
+
+Your gear is laid out like in the game, with runes in their sockets and the jewels from your passive tree. Point at an item to see its stats, the best upgrade I tested, what to take out, and the price. Click an item to keep that open.
+
+</details>
+
+<details>
+<summary><b>Changed your gear in the game?</b></summary>
+
+A build code is a photo of your character on the day you copied it. Copy the new code from poe.ninja, then press **Update my build** at the top.
+
+</details>
+
+<details>
+<summary><b>Refresh</b></summary>
+
+**Refresh**, at the top right, gets new prices and tests your build again. Your build and your questions stay.
+
+If the AI is slow while the game is open, the game is using your graphics card. The build tests still work.
+
+</details>
+
+<details>
+<summary><b>Let the AI search the web</b></summary>
+
+1. Open Ask a question and turn on Web search. It is off until you do.
+2. Ask your question. The links it used show under the answer.
+3. It works without a key, but only for a few searches, then it needs a break of up to 10 minutes. For more, make a free account at [app.tavily.com](https://app.tavily.com), copy your key, and paste it under "Add your free key". It is free for 1,000 searches a month, with no card.
+
+Web pages can be old or wrong. The numbers from your own build check are the ones to trust.
+
+**See what top players do:** open Compare builds and press the poe.ninja link. Pick a player, copy their Path of Building code, paste it back, and press Test it on my build. Every change says what to put in and what to take out. Show both trees colours the passive tree: green to add, red to take off, gold for points you both have. The app does not read player builds from poe.ninja by itself, because poe.ninja does not offer them to outside tools.
+
+</details>
+
+<details>
+<summary><b>Put a loot filter in the game</b></summary>
+
+1. Open Leveling and pick your class.
+2. Pick Leveling, Mid game or End game, and press the "Put the ... filter in my game" button.
+3. In Path of Exile 2, open Options and pick the new Anvil filter as your item filter. The app shows the steps.
+
+It never changes a filter it did not make. The filter uses the prices of the day you made it, so press the button again now and then.
+
+</details>
+
+<details>
+<summary><b>Check prices in the game</b></summary>
+
+1. In Path of Exile 2, set the display to Windowed Fullscreen.
+2. In Anvil AI, open In game and turn on the window. Turn on live prices too if you want prices for rare items. Read the warning below first.
+3. In the game, point at an item and press Ctrl+D. You can pick Ctrl+Z, F4 or F7 instead.
+4. For a closer price, click a stat to use it or leave it out, change its number, or press Add a stat. Then press Search again.
+5. Press Escape or click outside to close it.
+
+Prices are what sellers ask, not what items sold for.
+
+**Before you turn on live prices:** they read the trade site through an address that is not in the game maker's public documents. Their [rules](https://www.pathofexile.com/developer/docs) say using such addresses is against their terms. Other price checkers work the same way, but it is your account and your choice. It is off until you turn it on.
+
+</details>
+
+<details>
+<summary><b>What it saves</b></summary>
+
+A small database file on your PC (`backend/data/anvil.db`) keeps your test results and each day's prices. A build you checked before opens much faster, prices show what they were a few days ago, and **My notes** shows what worked on more than one of your builds. It is never sent anywhere. **Delete my data** under **Is this safe?** removes it.
+
+</details>
+
+<details>
+<summary><b>Turn updates off, or update by hand</b></summary>
+
+You can turn this off under **Is this safe?** Then double-click `Update Anvil AI` when you want the newest version.
+
+No `Update Anvil AI` in your folder? Then you have the first version. Double-click `Stop Anvil AI`, download the ZIP again, and extract it over the same folder. Choose to replace the files.
+
+</details>
+
 ## Good to know
 - Each change is tested alone, so don't add the numbers together.
 - Uniques are tested with middle rolls. Read the item before you buy: some change how a build plays.
 - Links from pobb.in, pob.codes, poe2db.tw, rentry.co and pastebin.com work. For poe.ninja, Maxroll and Mobalytics, copy the build code instead.
-- The tree pictures are read from your own Path of Building. No game art is in this download.
+- The tree pictures are read from your own Path of Building. Game art shows up only in the pictures on this page; the app itself comes without any.
 - The in-game window needs the game in Windowed Fullscreen.
-- Leveling gear is tested on a plain character with no passive points, so the numbers rank items and are not your real damage. The skills come from the guides linked on the page.
+- Leveling gear is tested on a plain character with no passive points, so the numbers rank items and are not your real damage. The skills come from the guides linked on the page and from the maker's own leveling builds. Nobody has timed every class, so "best first" is my pick, not a proven record.
 - A loot filter can't see which unique dropped, only its base.
 - The loot filters are new. They passed checks on a PC, but they have not been tried in the real game yet.
 - Timeless jewels: the desecrated lines of Undying Hate are not counted.

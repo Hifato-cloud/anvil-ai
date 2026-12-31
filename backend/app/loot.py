@@ -14,7 +14,7 @@ from typing import Any
 
 from app import prices
 from app.bases import bases
-from app.leveling import SETUPS, plan
+from app.leveling import SETUPS, gear_bases
 from app.pob_gems import load_gems
 from app.tools import trade
 
@@ -37,7 +37,7 @@ SCRAPS = ("Scroll of Wisdom", "Transmutation Shard", "Alchemy Shard", "Regal Sha
 
 CLASS_WORDS = {
     "Two Hand Mace": "Two Hand Maces", "One Hand Mace": "One Hand Maces", "Two Hand Sword": "Two Hand Swords", "Crossbow": "Crossbows", "Bow": "Bows",
-    "Spear": "Spears", "Wand": "Wands", "Staff": "Staves", "Sceptre": "Sceptres", "Trap": "Traps",
+    "Spear": "Spears", "Wand": "Wands", "Staff": "Staves", "Sceptre": "Sceptres", "Trap": "Traps", "Dagger": "Daggers", "One Hand Sword": "One Hand Swords",
 }
 TWO_HANDS = ("Bows", "Crossbows", "Quarterstaves", "Staves", "Talismans", "Traps", "Two Hand Maces", "Two Hand Swords")
 ONE_HAND = ("Daggers", "One Hand Maces", "One Hand Swords", "Sceptres", "Spears", "Wands")
@@ -226,7 +226,7 @@ def _extras(kind: str) -> list[str]:
 def _rares(name: str, kind: str) -> list[str]:
     """Rares that fit the class. End game keeps only the ones that drop with a high hidden tier."""
     setup = SETUPS[name]
-    mine, off = _q(CLASS_WORDS[w] for w in setup["weapons"]), OFF_FOR[name]
+    mine, off = _q(CLASS_WORDS[w] for w in (*setup["weapons"], *setup.get("weapons_from", (0, ()))[1])), OFF_FOR[name]
     fits = [f"{word} == 0" for stat, word in BASE_STAT.items() if stat not in setup["stats"]]
     tier = (lambda n: f"UnidentifiedItemTier >= {n}") if kind == "end" else (lambda n: "")
     say = "High tier rare" if kind == "end" else "Rare"
@@ -249,7 +249,7 @@ def _exceptional() -> list[str]:
 def _plain_leveling(name: str, less: bool) -> list[str]:
     """Normal and magic gear while leveling. Nothing is hidden unless you ask: what you do not need is just small."""
     setup = SETUPS[name]
-    mine, off = _q(CLASS_WORDS[w] for w in setup["weapons"]), OFF_FOR[name]
+    mine, off = _q(CLASS_WORDS[w] for w in (*setup["weapons"], *setup.get("weapons_from", (0, ()))[1])), OFF_FOR[name]
     fits = [f"{word} == 0" for stat, word in BASE_STAT.items() if stat not in setup["stats"]]
     out = [_block("Show", "Start of the game: everything can help", "AreaLevel <= 6", "SetFontSize 34")]
     # A filter cannot compare an item with your level, so each stretch of areas gets its own rule
@@ -288,7 +288,7 @@ def filter_text(name: str, texts: dict[str, str], kind: str = "leveling", less: 
     spoken, names = _spoken(money)
     wanted = []
     if kind == "leveling":
-        wanted = _known(sorted({pick["base"] for step in plan(name, texts)["steps"] for slot in step["slots"] for pick in (slot["best"], slot["cheap"]) if pick}))
+        wanted = _known(sorted(gear_bases(name, texts)))
     out = [f"{MARK}: {KINDS[kind]} filter for a {name}.",
            "# Anvil AI writes this file again when you press the button, so change a copy, not this one.",
            {"leveling": "# Shows everything. What you do not need is small.", "mid": "# For your first maps, area level 65 and up.", "end": "# Super strict. For high maps, when you only stop for things that sell."}[kind],
