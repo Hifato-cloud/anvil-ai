@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app import advice, ceiling, art, know, learn, leveling, loot, prices, store, timeless, treemap, web
+from app import advice, castles, ceiling, art, know, learn, leveling, loot, prices, store, timeless, treemap, web
 from app.build_check import build_check
 from app.item_upgrades import find_upgrades, score
 from app.pob_details import stored_build_xml
@@ -1379,6 +1379,17 @@ async def leveling_voice(name: str) -> FileResponse:
     if not re.fullmatch(r"[a-z0-9_]+", name) or not file.is_file():
         raise HTTPException(status_code=404, detail="No such voice.")
     return FileResponse(str(file), media_type="audio/mpeg")
+
+
+@router.get("/castles")
+async def castles_page(league: str = "") -> dict[str, Any]:
+    """The castle war right now. Asks the game maker's public list only when the Castles page asks for it."""
+    try:
+        return await castles.war(league)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="That league has no castle war.") from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=503, detail="The game's castle list did not answer. Try again in a minute.") from exc
 
 
 @router.get("/icon")

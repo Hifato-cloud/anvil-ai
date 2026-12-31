@@ -67,6 +67,11 @@ One button puts a filter for your class in the game. There are three:
 
 - **Filter sounds:** common currency such as a Chaos Orb always makes the same short coin sound. High-value drops, such as a Mirror, a Divine Orb or a Perfect Chaos Orb, say their name. The sounds are short, so many drops at once are easier to hear.
 
+### Castles
+A map of who holds what right now in the castle war in the Conquerors of Wraeclast league. Pick your faction and it marks the enemy castles next to your land. It also shows how many castles each faction holds, what is under attack and the latest captures.
+
+![The Castles page, December 31, 2026](pictures/castles.png)
+
 ### While you play
 - **In-game window:** point at an item and press Ctrl+D. It shows if the item is better for your build and, if you turn live prices on, what others ask for it.
 - **Test an item:** paste an item from the game, or a screenshot, and see if it is better for you.
@@ -83,7 +88,7 @@ Type "I want more EHP, my budget is 5 divines" and it gives you one best pick wi
 - It only answers your own PC, not other computers or websites.
 - The loot filter button only adds its own filter and sound files to your Path of Exile 2 folder.
 - It never plays for you or buys anything. The in-game window presses the game's own copy key once each time you press yours.
-- It contacts pathofexile.com for the lists behind trade links and for live prices if you turn them on, poe.ninja for prices, poe2wiki.net for item details and pictures, tavily.com if you turn on web search (it sees your question, class and main skill), and pobb.in, pob.codes, poe2db.tw, rentry.co or pastebin.com if you paste their links. Setup downloads the app's parts from the Python package site.
+- It contacts pathofexile.com for the lists behind trade links and for live prices if you turn them on, web.poecdn.com (the game maker's own site) for the castle list when you open Castles, poe.ninja for prices, poe2wiki.net for item details and pictures, tavily.com if you turn on web search (it sees your question, class and main skill), and pobb.in, pob.codes, poe2db.tw, rentry.co or pastebin.com if you paste their links. Setup downloads the app's parts from the Python package site.
 
 ## How to use each part
 Press a line to open it.
@@ -156,6 +161,17 @@ It never changes a filter it did not make. The filter uses the prices of the day
 </details>
 
 <details>
+<summary><b>See the castle war</b></summary>
+
+1. Open **Castles** and pick your league.
+2. Press your faction. The app remembers it.
+3. Enemy castles next to your land get a ring on the map. The weakest ones are listed beside it.
+4. Click a castle to see who holds it, how strong it is and what is next to it. Scroll to zoom, drag to move.
+5. Press **Refresh** for the newest list.
+
+</details>
+
+<details>
 <summary><b>Check prices in the game</b></summary>
 
 1. In Path of Exile 2, set the display to Windowed Fullscreen.
@@ -196,6 +212,7 @@ No `Update Anvil AI` in your folder? Then you have the first version. Double-cli
 - A loot filter can't see which unique dropped, only its base.
 - The loot filters are new. They passed checks on a PC, but they have not been tried in the real game yet.
 - Timeless jewels: the desecrated lines of Undying Hate are not counted.
+- Castles: the list comes from the game maker and shows only how things stand now. It has no castle names, so each castle goes by its number.
 - Not tested yet: rare flasks and rare charms.
 - After a game patch, update Path of Building first.
 
