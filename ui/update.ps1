@@ -9,6 +9,9 @@ $Backend = Join-Path $Root "backend"
 $Python = Join-Path $Backend ".venv\Scripts\python.exe"
 $Bad = Join-Path $Backend "data\anvil_bad_update.txt"
 $Address = "https://github.com/anvil-ai-app/anvil-ai/archive/"
+# If an update fails, why goes here, so that the app can say it. Not in the app's own folder: Windows may have that locked.
+$Note = Join-Path ([IO.Path]::GetTempPath()) "anvil-update-failed.txt"
+$why = "other"
 function Say($text, $color = "Gray") { Write-Host "  $text" -ForegroundColor $color }
 
 Write-Host ""
@@ -22,6 +25,13 @@ $old = Join-Path $work "old"
 New-Item -ItemType Directory $old -Force | Out-Null
 $copied = $false
 try {
+    # A locked folder, such as Program Files, is found before anything is closed or changed
+    $why = "folder"
+    foreach ($place in $Root, $PSScriptRoot, $Backend, (Join-Path $Backend "app")) {
+        $try = Join-Path $place ("anvil-try-" + [guid]::NewGuid().ToString("N"))
+        [IO.File]::WriteAllText($try, ""); [IO.File]::Delete($try)
+    }
+    $why = "download"
     $zip = Join-Path $work "new.zip"
     Say "Downloading the newest version..."
     if ($From) { Copy-Item -LiteralPath $From $zip }
@@ -41,12 +51,15 @@ try {
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep 1
     # The download holds no builds, notes, settings or keys, so yours are left as they are
+    $why = "copy"
     $copied = $true
     Get-ChildItem $new.FullName -Force | Copy-Item -Destination $Root -Recurse -Force
     Say "Checking that it works..."
     $ErrorActionPreference = "Continue"
+    $why = "part"
     & $Python -m pip install --disable-pip-version-check --quiet -r (Join-Path $Backend "requirements.txt")
     if ($LASTEXITCODE -ne 0) { throw "One of the app's parts did not download." }
+    $why = "start"
     Push-Location $Backend
     try { & $Python -c "import app.main" 2>$null | Out-Null; $works = $LASTEXITCODE -eq 0 } finally { Pop-Location }
     if (-not $works) {
@@ -55,11 +68,15 @@ try {
     }
     # So that the next start knows it is up to date
     if ($Sha) { Set-Content -LiteralPath (Join-Path $Root "ui\version.txt") -Value $Sha -Encoding ASCII }
+    Remove-Item -LiteralPath $Note -ErrorAction SilentlyContinue
     Say "Done. You have the newest version." Green
     $code = 0
 } catch {
+    $ErrorActionPreference = "Continue"
     Say "The update did not work: $($_.Exception.Message)" Red
-    if ($copied) { Get-ChildItem $old -Force | Copy-Item -Destination $Root -Recurse -Force; Say "The version you had is back." }
+    if ($why -eq "folder") { Say "Windows does not let Anvil AI change its own folder: $Root"; Say "Move the whole folder to a place like C:\AnvilAI, then double-click Setup Anvil AI there once." }
+    Set-Content -LiteralPath $Note -Value $Root, $why -Encoding UTF8 -ErrorAction SilentlyContinue
+    if ($copied) { Get-ChildItem $old -Force | Copy-Item -Destination $Root -Recurse -Force -ErrorAction SilentlyContinue; Say "The version you had is back." }
     Say "Your builds and notes are safe."
     $code = 1
 } finally { Remove-Item -LiteralPath $work -Recurse -ErrorAction SilentlyContinue }

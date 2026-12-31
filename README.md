@@ -31,7 +31,9 @@ All of it is free. Everything together is a download of about 9 to 11 GB, and mo
 Windows may warn you, because this is a small free tool without a paid signature. The code is all here to read. If you are not sure, don't run it.
 
 ## Updates
-**Just open the app.** It looks for a new version on this page and puts it in by itself. Your builds, notes, settings and key stay. If a new version does not work, the old one is put back.
+**Just open the app.** It looks for a new version on this page and puts it in by itself. Your builds, notes, settings and key stay. If a new version does not work, the old one is put back, and the app tells you why.
+
+Keep the folder out of Program Files. Windows can lock files there, and then the app can't update itself. A place like `C:\AnvilAI` works.
 
 ## What it does
 
@@ -55,6 +57,7 @@ Try your own changes, like in Path of Building:
 - Hover over a point to see what it does and what it changes.
 - DPS, EHP, life and resistances change as you click. Your own Path of Building works them out.
 - Undo, start over, or copy the new tree as a Path of Building code.
+- Paste your own tree: a Path of Building code, or the build code you copy on poe.ninja.
 - No build yet? Pick a class and start from an empty tree.
 
 ![The passive tree with points to move](pictures/tree.png)
@@ -207,6 +210,8 @@ A small database file on your PC (`backend/data/anvil.db`) keeps your test resul
 You can turn this off under **Is this safe?** Then double-click `Update Anvil AI` when you want the newest version.
 
 No `Update Anvil AI` in your folder? Then you have the first version. Double-click `Stop Anvil AI`, download the ZIP again, and extract it over the same folder. Choose to replace the files.
+
+Made your copy with git, or got it that way through Claude? It has a `.git` folder and does not update itself. Pull the newest version from GitHub instead.
 
 </details>
 

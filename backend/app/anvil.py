@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -1431,6 +1432,26 @@ async def item_art(name: str = "", base: str = "") -> FileResponse:
 
 
 UPDATES_OFF = DATA / "anvil_updates_off"
+UPDATE_NOTE = Path(tempfile.gettempdir()) / "anvil-update-failed.txt"  # ui/update.ps1 writes it: the app's folder, then why
+UPDATE_WHY = {
+    "folder": "Windows does not let Anvil AI change its own folder: {root}. Close Anvil AI with Stop Anvil AI, move the whole folder to a place like C:\\AnvilAI, then double-click Setup Anvil AI there once.",
+    "download": "The new version did not download. Check your internet. It tries again the next time you open Anvil AI.",
+    "copy": "Some of the app's files could not be replaced. Restart your PC, then open Anvil AI again.",
+    "part": "One of the new version's parts did not download. Check your internet. It tries again the next time you open Anvil AI.",
+    "start": "The new version did not start on this PC. Anvil AI waits for the version after it.",
+    "other": "Double-click Update Anvil AI in the app's folder to see what went wrong.",
+}
+
+
+def update_failed(root: Path) -> str:
+    """Why the last update of this copy failed, in plain words, or nothing."""
+    try:
+        lines = UPDATE_NOTE.read_text(encoding="utf-8-sig").splitlines()
+        if len(lines) < 2 or Path(lines[0].strip()).resolve() != root.resolve():
+            return ""
+    except (OSError, ValueError):
+        return ""
+    return UPDATE_WHY.get(lines[1].strip(), UPDATE_WHY["other"]).format(root=root)
 
 
 class UpdatesRequest(BaseModel):
@@ -1443,7 +1464,14 @@ async def updates() -> dict[str, Any]:
     root = PAGE.parent.parent
     file = PAGE.with_name("version.txt")
     version = file.read_text(encoding="utf-8").strip() if file.is_file() else ""
-    return {"on": not UPDATES_OFF.exists(), "maker": (root / ".git").exists(), "version": version[:7] if re.fullmatch(r"[0-9a-f]{40}", version) else ""}
+    return {"on": not UPDATES_OFF.exists(), "maker": (root / ".git").exists(), "version": version[:7] if re.fullmatch(r"[0-9a-f]{40}", version) else "",
+            "failed": update_failed(root)}
+
+
+@router.post("/updates-seen")
+async def updates_seen() -> dict[str, Any]:
+    UPDATE_NOTE.unlink(missing_ok=True)
+    return await updates()
 
 
 @router.post("/updates")
