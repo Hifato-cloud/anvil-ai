@@ -2007,3 +2007,135 @@ do
 	end
 end
 -- <<< END passive respec --------------------------------------------------------------------------
+
+-- >>> BEGIN timeless jewels (used by app/timeless.py) ---------------------------------------------
+-- Path of Building 0.28 turns the keystones and small passives in a timeless jewel's radius, but leaves the
+-- notables as they are ("todo: update once we get seed data"). The seed table is read in Python; this block
+-- puts the notables it names into the tree, in memory only, and calculates the build with them.
+do
+	local RADIUS = 4 -- "Very Large"
+	local function legionById(spec)
+		local out = { }
+		for _, node in pairs(spec.tree.legion.nodes) do out[node.id] = node end
+		return out
+	end
+
+	local function isTimeless(item)
+		return item and item.jewelData and item.jewelData.conqueredBy and true or false
+	end
+
+	-- Which sockets the build has, the notables and keystones it took inside each, and the timeless jewel it wears
+	local function state(build)
+		local itemsTab, spec, sockets = build.itemsTab, build.spec, { }
+		for id, slot in pairs(itemsTab.sockets) do
+			local node = spec.nodes[id]
+			local inside = node and spec.allocNodes[id] and not slot.inactive and node.nodesInRadius and node.nodesInRadius[RADIUS]
+			if inside then
+				local item = itemsTab.items[slot.selItemId]
+				local entry = { socket = id, slot = slot.slotName, item = item and item.name or nil, notables = { }, keystones = { } }
+				for otherId in pairs(inside) do
+					local other = spec.allocNodes[otherId]
+					local plain = other and spec.tree.nodes[otherId]
+					if plain and not other.ascendancyName then
+						if other.type == "Notable" then
+							entry.notables[#entry.notables + 1] = { id = otherId, name = plain.dn, lines = plain.sd,
+								weapon_set = other.allocMode or 0 }
+						elseif other.type == "Keystone" then
+							entry.keystones[#entry.keystones + 1] = plain.dn
+						end
+					end
+				end
+				if isTimeless(item) then
+					local by = item.jewelData.conqueredBy
+					entry.worn = { seed = by.id, type = by.conqueror.type, unread = unsupportedItemLines(item) }
+				end
+				sockets[#sockets + 1] = entry
+			end
+		end
+		table.sort(sockets, function(a, b) return a.socket < b.socket end)
+		local pool = { }
+		for _, node in pairs(spec.tree.legion.nodes) do
+			if type(node.id) == "string" and (node.id:match("^kalguur_") or node.id:match("^abyss_")) then
+				pool[node.id] = { name = node.dn, lines = node.sd }
+			end
+		end
+		local mainEnv = build.calcsTab.mainEnv
+		return { ok = true, sockets = sockets, pool = pool, tree = spec.treeVersion, weapon_set = mainEnv and mainEnv.weaponSet or 1 }
+	end
+
+	-- Put a jewel in a socket (every other timeless jewel comes out: "Limited to: 1 Historic") and calculate.
+	-- variant: { socket, item = "<text>" or nil to leave the build's own jewels in, notables = { ["<id>"] = "<legion id>" } }
+	local function measure(build, variant, legion, items)
+		local itemsTab, spec = build.itemsTab, build.spec
+		local reconnect = assert(spec.ReconnectNodeToClassStart, "This Path of Building has changed: timeless jewels cannot be tested.")
+		local put = { }
+		if variant.item then
+			local item = items[variant.item]
+			if not item then
+				item = new("Item"):Item(variant.item)
+				assert(item.base and isTimeless(item), "PoB2 could not read this timeless jewel.")
+				itemsTab:AddItem(item, true)
+				items[variant.item] = item
+			end
+			for id, slot in pairs(itemsTab.sockets) do
+				if isTimeless(itemsTab.items[slot.selItemId]) then put[#put + 1] = { id = id, slot = slot, item = 0 } end
+			end
+			put[#put + 1] = { id = variant.socket, slot = assert(itemsTab.sockets[variant.socket], "no such socket"), item = item.id }
+		end
+		local undo = { }
+		for _, change in ipairs(put) do
+			undo[#undo + 1] = { slot = change.slot, id = change.id, item = change.slot.selItemId, jewel = spec.jewels[change.id] }
+			change.slot.selItemId, spec.jewels[change.id] = change.item, change.item
+		end
+		local ok, stats, stat = pcall(function()
+			local wanted = { }
+			for id, name in pairs(variant.notables or { }) do
+				wanted[tonumber(id)] = assert(legion[name], "PoB2 does not know " .. tostring(name))
+			end
+			-- PoB2 calls this for every conquered passive, right after it swapped what it knows
+			spec.ReconnectNodeToClassStart = function(self, node, ...)
+				if node.type == "Notable" and node.conqueredBy and wanted[node.id] then self:ReplaceNode(node, wanted[node.id]) end
+				return reconnect(self, node, ...)
+			end
+			spec:BuildAllDependsAndPaths()
+			for _, node in pairs(spec.nodes) do node.finalModList = node.modList end
+			wipeGlobalCache()
+			-- PoB2 keeps the calculator it made when the build was loaded: a changed tree needs a new one
+			local calcFunc, calcBase = build.calcsTab.calcs.getMiscCalculator(build)
+			local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
+			local found = pickStats(useFullDPS and calcFunc({ }, true) or calcBase)
+			return found, dpsStat(found, useFullDPS)
+		end)
+		spec.ReconnectNodeToClassStart = nil
+		for i = #undo, 1, -1 do
+			undo[i].slot.selItemId, spec.jewels[undo[i].id] = undo[i].item, undo[i].jewel
+		end
+		if not ok then return { error = tostring(stats) } end
+		return { stats = stats, dps_stat = stat }
+	end
+
+	-- argText is JSON: { xml = "<the loaded build>", variants = { ... } or nil, budget_ms }. Without variants it only
+	-- describes the build. With variants the original build is loaded again before this returns ("restored").
+	function poa_timeless(argText)
+		local args = json.decode(argText)
+		local build = currentBuild()
+		if not build or not build.spec then return json.encode({ ok = false, error = "No build loaded." }) end
+		if not args.variants then
+			local ok, result = pcall(state, build)
+			return json.encode(ok and result or { ok = false, error = tostring(result) })
+		end
+		local ok, result = pcall(function()
+			local legion, items, results = legionById(build.spec), { }, { }
+			local deadline = os.clock() + (args.budget_ms or 60000) / 1000
+			for i, variant in ipairs(args.variants) do
+				results[i] = os.clock() < deadline and measure(build, variant, legion, items) or { late = true }
+			end
+			return { ok = true, results = results }
+		end)
+		if not ok then result = { ok = false, error = tostring(result) } end
+		local restored = json.decode(poa_load_build(args.xml))
+		result.restored = restored and restored.ok and true or false
+		return json.encode(result)
+	end
+end
+-- <<< END timeless jewels -------------------------------------------------------------------------

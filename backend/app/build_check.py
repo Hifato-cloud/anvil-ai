@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "poe2_tool.py"
-PART_TIMEOUT_S = 75
+PART_TIMEOUT_S = 150
 
 
 def _run(args: list[str]) -> dict[str, Any]:

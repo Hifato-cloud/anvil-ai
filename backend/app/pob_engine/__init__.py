@@ -346,7 +346,8 @@ class PobEngine:
         """
         key = hashlib.sha1(build_xml.encode("utf-8")).hexdigest()
         changes_build = payload.get("op") in ("equip", "damage_skill")
-        changes_and_restores = payload.get("op") == "tree_apply"
+        changes_and_restores = payload.get("op") == "tree_apply" or (
+            payload.get("op") == "timeless" and bool(payload.get("variants")))
         with self._lock:
             for attempt in range(2):
                 try:
@@ -578,6 +579,24 @@ class PobEngine:
             return None
         payload = {"op": "tree_apply", "xml": build_xml, "add": add, "remove": remove, "other_sets": other_sets}
         return self._run_item_op(build_xml, payload, TREE_TIMEOUT_S, "apply passives with")
+
+    def timeless_state(self, build_xml: str) -> dict[str, Any] | None:
+        """The jewel sockets of ``build_xml``, the notables it took near each, and the timeless jewel it wears."""
+        if not build_xml or not self.available():
+            return None
+        return self._run_item_op(build_xml, {"op": "timeless"}, TREE_TIMEOUT_S, "look at the sockets for")
+
+    def try_timeless(self, build_xml: str, variants: list[dict[str, Any]], budget_s: float) -> list[dict[str, Any]] | None:
+        """PoB2's stats of ``build_xml`` with each timeless jewel in it (see headless.lua ``poa_timeless``).
+
+        A variant is ``{"socket", "item", "notables": {"<notable>": "<legion passive>"}}``. One answer each:
+        ``{"stats", "dps_stat"}``, ``{"error"}``, or ``{"late"}`` for one that was not reached within ``budget_s``.
+        """
+        if not build_xml or not variants or not self.available():
+            return None
+        payload = {"op": "timeless", "xml": build_xml, "variants": variants, "budget_ms": int(budget_s * 1000)}
+        results = (self._run_item_op(build_xml, payload, budget_s + TREE_TIMEOUT_S, "try") or {}).get("results")
+        return results if isinstance(results, list) and len(results) == len(variants) else None
 
     def equip_item(self, build_xml: str, item_text: str, slot: str) -> dict[str, Any] | None:
         """Put ``item_text`` into ``slot`` (a PoB2 slot name such as "Ring 2") of ``build_xml``.

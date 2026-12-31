@@ -107,7 +107,10 @@ MAX_POB_LINK_RESPONSE_BYTES = 2_000_000
 
 async def _resolve_raw_code(code_or_url: str) -> tuple[str, str]:
     """Resolve a build link or raw PoB2 base64 code into (raw_code, source_url)."""
-    raw = code_or_url.strip().strip("<>\"'")
+    whole = code_or_url.strip().lstrip("\ufeff")
+    if re.match(r"(?:<\?xml[^>]*>\s*)?<PathOfBuilding", whole):  # a saved build file, not a link in < >
+        return whole[whole.index("<PathOfBuilding"):], ""
+    raw = whole.strip("<>\"'")
     if re.match(r"^(?:www\.)?[a-z0-9-]+\.[a-z]{2,6}/\S+$", raw, re.I):  # a link copied without its https://
         raw = "https://" + raw
     if raw.lower().startswith(("http://", "https://")):

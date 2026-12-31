@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 import zlib
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app import advice, ceiling, art, know, learn, prices, store, treemap, web
+from app import advice, ceiling, art, know, learn, leveling, loot, prices, store, timeless, treemap, web
 from app.build_check import build_check
 from app.item_upgrades import find_upgrades, score
 from app.pob_details import stored_build_xml
@@ -53,8 +53,9 @@ def _picked_model() -> str:
 
 MODEL = os.environ.get("ANVIL_MODEL") or _picked_model()
 UNIQUE_FILES = (
-    "amulet", "belt", "body", "boots", "bow", "crossbow", "dagger", "flask", "focus", "gloves", "helmet", "mace",
-    "quiver", "ring", "sceptre", "shield", "spear", "staff", "sword", "talisman", "wand",
+    "amulet", "belt", "body", "boots", "bow", "buckler", "crestshield", "crossbow", "dagger", "flask", "focus", "gloves",
+    "helmet", "mace", "quarterstaff", "quiver", "ring", "sceptre", "spear", "staff", "sword", "talisman", "targe",
+    "towershield", "wand",
 )
 GOALS = {"both": (1.0, 1.0), "damage": (1.0, 0.25), "survive": (0.25, 1.0)}
 RESISTS = ("FireResist", "ColdResist", "LightningResist", "ChaosResist")
@@ -301,7 +302,7 @@ def assemble(raw: dict[str, Any], goal: str) -> dict[str, Any]:
     """Free changes, cheap changes and big spends, each ranked for the goal."""
     free, cheap, big, others = [], [], [], []
     parts = raw.get("parts") or {}
-    for key, name in (("move_passives_without_loss", "damage"), ("move_passives_for_survival", "survival")):
+    for key, name in (("move_passives_without_loss", "damage"), ("move_passives_for_survival", "EHP")):
         plan = parts.get(key) or {}
         steps = [s.get("name") for s in plan.get("take_in_this_order") or [] if s.get("name")]
         off = [n for n in plan.get("take_off") or [] if n]
@@ -479,9 +480,9 @@ def _xml(build_id: str) -> str:
     return text
 
 
-async def _raw(build_id: str) -> dict[str, Any]:
+async def _raw(build_id: str, retry: bool = False) -> dict[str, Any]:
     key = f"{build_id}:{installed_pob2_stamp()}"
-    if key in _RAW:
+    if key in _RAW and not (retry and _RAW[key].get("unfinished")):  # a part that ran out of time is tried again
         return _RAW[key]
 
     async def work() -> dict[str, Any]:
@@ -499,11 +500,13 @@ async def _raw(build_id: str) -> dict[str, Any]:
         out: dict[str, Any] = {"not_checked": []}
         for name, result in zip(names, results):
             if isinstance(result, BaseException):
+                out["unfinished"] = True
                 out["not_checked"].append(f"{name}: {result}"[:200])
             else:
                 out[name] = result
         for name, part in (out.get("parts") or {}).items():
             if isinstance(part, dict) and part.get("not_measured"):
+                out["unfinished"] = out.get("unfinished") or part["not_measured"] in ("too_slow", "no_result")
                 out["not_checked"].append(f"{name.replace('_', ' ')}: {part['not_measured']}"[:200])
         head = (out.pop("gear", None) or [{}])
         out["base"], out["dps_stat"], out["gear"] = head[0].get("base") or {}, head[0].get("dps_stat") or "CombinedDPS", head[1:]
@@ -735,7 +738,7 @@ def _code_dps(build_id: str, stat: str, now: float) -> int | None:
 async def check(req: CheckRequest) -> dict[str, Any]:
     if not find_pob2_install():
         raise HTTPException(status_code=503, detail="Install Path of Building for PoE 2 first. It does all the maths.")
-    raw = await _raw(req.id)
+    raw = await _raw(req.id, retry=True)
     if not raw["base"]:
         raise HTTPException(status_code=502, detail="Path of Building could not calculate this build. " + "; ".join(raw["not_checked"]))
     root = ET.fromstring(_xml(req.id)).find("Build")
@@ -775,7 +778,7 @@ async def item(req: ItemRequest) -> dict[str, Any]:
     best = rows[0]
     word = "Better" if best["score"] >= 1 else "Worse" if best["score"] <= -1 else "About the same"
     return {"item": result.get("item"), "rows": rows,
-            "verdict": f"{word} than {best['replaces']}: {best['dps']:+}% damage, {best['ehp']:+}% survival."}
+            "verdict": f"{word} than {best['replaces']}: {best['dps']:+}% damage, {best['ehp']:+}% EHP."}
 
 
 def _parts_of(xml: str) -> dict[str, Any]:
@@ -1298,6 +1301,25 @@ async def tree_plan(req: PlanRequest) -> dict[str, Any]:
     return _PLANS[key]
 
 
+@router.post("/timeless")
+async def timeless_jewels(req: TreeRequest) -> dict[str, Any]:
+    """The best Heroic Tragedy and Undying Hate seeds for the build's own jewel sockets."""
+    league = prices.cached_league() or "Standard"  # the trade links are for one league
+    key = (req.id, installed_pob2_stamp(), "timeless", 2, league)
+    if key not in _PLANS and (kept := await asyncio.to_thread(store.get, "plan:" + ":".join(map(str, key)))):
+        _PLANS[key] = kept
+    if key not in _PLANS:
+        xml = _xml(req.id)
+        async with _PLAN_SLOTS:
+            if key not in _PLANS:
+                found = await asyncio.to_thread(timeless.find, xml, league)
+                if not found["ok"] or found["late"] or found["failed"]:
+                    return found
+                _PLANS[key] = found
+                await asyncio.to_thread(store.put, "plan:" + ":".join(map(str, key)), found)
+    return _PLANS[key]
+
+
 async def only_anvil(request: Request, call_next):  # type: ignore[no-untyped-def]
     """The first app's other addresses are closed: some start AI tools that may run commands on this PC."""
     path = request.url.path
@@ -1313,6 +1335,50 @@ async def only_anvil(request: Request, call_next):  # type: ignore[no-untyped-de
                 "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
             return answer
     return JSONResponse({"detail": "Not part of Anvil AI."}, status_code=404)
+
+
+class LevelingRequest(BaseModel):
+    name: str = Field(..., max_length=20)
+    less: bool = False
+    kind: Literal["leveling", "mid", "end"] = "leveling"
+
+
+def _leveling_class(name: str) -> str:
+    if name not in leveling.SETUPS:
+        raise HTTPException(status_code=404, detail="That class is not in the leveling list.")
+    return name
+
+
+@router.get("/leveling")
+async def leveling_page(name: str = "") -> dict[str, Any]:
+    """The classes, and one class's setup and gear for every level step."""
+    out: dict[str, Any] = {"classes": list(leveling.SETUPS), "voices": await asyncio.to_thread(loot.samples)}
+    if name:
+        out["plan"] = await asyncio.to_thread(lambda: leveling.plan(_leveling_class(name), dict(_uniques())))
+    return out
+
+
+@router.post("/leveling-filter")
+async def leveling_filter(req: LevelingRequest) -> dict[str, Any]:
+    """Save one class's loot filter in the game's folder. Other filters there are left alone."""
+    name, folder = _leveling_class(req.name), loot.game_folder()
+    if not folder:
+        raise HTTPException(status_code=404, detail="I can't find the game's folder in Documents. Start the game once, then try again.")
+    try:
+        file = await asyncio.to_thread(lambda: loot.save_filter(name, dict(_uniques()), folder, req.kind, req.less))
+    except FileExistsError as exc:
+        raise HTTPException(status_code=409, detail=f"There is already a filter called {exc} that I did not make, so I left it alone. Rename it, then try again.") from exc
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="Windows would not let me save the filter in the game's folder.") from exc
+    return {"file": file.name, "pick": file.stem}
+
+
+@router.get("/leveling-voice/{name}")
+async def leveling_voice(name: str) -> FileResponse:
+    file = loot.VOICES / f"anvil_{name}.mp3"
+    if not re.fullmatch(r"[a-z0-9_]+", name) or not file.is_file():
+        raise HTTPException(status_code=404, detail="No such voice.")
+    return FileResponse(str(file), media_type="audio/mpeg")
 
 
 @router.get("/icon")

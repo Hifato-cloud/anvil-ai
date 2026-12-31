@@ -6,7 +6,7 @@ const say=t=>$("mapSay").textContent=t;
 function draw(){if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;paint()})}}
 function picture(name,must){if(!art[name]){const i=new Image;i.onload=()=>{i.ready=true;draw()};i.onerror=()=>{if(must)say("The game pictures could not be read from Path of Building, so the map uses plain dots.")};i.src="/api/anvil/tree-art/"+encodeURIComponent(name);art[name]=i}return art[name].ready?art[name]:null}
 const shown=n=>!n.a||n.a===((L.same_as||{})[asc]||asc);
-const mark=id=>!plan?"":plan.addSet.has(id)?"add":plan.dropSet.has(id)?"drop":"";
+const mark=id=>!plan?"":plan.addSet.has(id)?"add":plan.dropSet.has(id)?"drop":plan.key==="spot"&&plan.words.has(id)?"look":"";
 function paint(){
  const r=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;if(!L||!W)return;
  if(cv.width!==Math.round(W*r)||cv.height!==Math.round(H*r)){cv.width=Math.round(W*r);cv.height=Math.round(H*r)}
@@ -44,7 +44,7 @@ const at=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.client
 function zoom(k,px=cv.clientWidth/2,py=cv.clientHeight/2){flight++;const[a,b]=world(px,py);view.z=Math.max(.018,Math.min(1.3,view.z*k));const[c,d]=world(px,py);view.x+=a-c;view.y+=b-d;draw()}
 function pick(px,py){if(!L)return null;const[x,y]=world(px,py);let best=null,near=1e9;for(const n of L.nodes){if(!shown(n))continue;const d=Math.hypot(n.x-x,n.y-y);if(d<Math.max(SIZE[n.k][1]*.5,9/view.z)&&d<near){near=d;best=n}}return best}
 function tell(n,px,py){const b=$("mapTip");hover=n;if(!n){b.hidden=true;draw();return}
- const t=mine[n.id],m=mark(n.id),w=(t&&t.text)||(plan&&plan.words.get(n.id))||L.text[n.id]||["Passive point"],kind={small:"Passive point",notable:"Notable",keystone:"Keystone",jewel:"Jewel socket",begin:"Ascendancy start"}[n.k];
+ const t=mine[n.id],m=mark(n.id),w=(m==="look"&&plan.words.get(n.id))||(t&&t.text)||(plan&&plan.words.get(n.id))||L.text[n.id]||["Passive point"],kind={small:"Passive point",notable:"Notable",keystone:"Keystone",jewel:"Jewel socket",begin:"Ascendancy start"}[n.k];
  b.replaceChildren(el("b","",w[0]),el("div","note",kind+(n.a?", "+asc:"")),...w.slice(1).map(s=>el("div","mods",s)),el("div",m==="add"?"up":m==="drop"?"down":"note",m==="add"?"Put a point here":m==="drop"?"Take this point out":t?(t.set?`You have this, weapon set ${t.set} only`:"You have this"):"Not taken"));b.hidden=false;
  const W=cv.clientWidth,H=cv.clientHeight;b.style.left=Math.max(6,Math.min(W-b.offsetWidth-6,px+18))+"px";b.style.top=Math.max(6,Math.min(H-b.offsetHeight-6,py+18))+"px";draw()}
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -67,7 +67,7 @@ async function change(c,a){tell(null);choose(null);await show(c,a);mine=mineNow(
 $("tClass").onchange=()=>change($("tClass").value,"").catch(fail);$("tAsc").onchange=()=>change(cls,$("tAsc").value).catch(fail);$("tBack").onclick=()=>change(own.class,own.ascendancy).then(()=>$("zmine").click()).catch(fail);
 // ---------- plans on the side
 const WANT=[["no_loss","More DPS, same EHP or better"],["dps","Most DPS"],["ehp","Most EHP"]];
-function choose(p,still){plan=p;focus=held="";pulse=0;document.querySelectorAll(".plan").forEach(b=>b.setAttribute("aria-expanded",!!p&&b.dataset.k===p.key));document.querySelectorAll(".steps").forEach(s=>s.hidden=!p||s.dataset.k!==p.key);if(p&&!still)fit([...p.addSet,...p.dropSet]);else draw()}
+function choose(p,still){plan=p;focus=held="";pulse=0;document.querySelectorAll(".plan").forEach(b=>b.setAttribute("aria-expanded",!!p&&b.dataset.k===p.key));document.querySelectorAll(".steps").forEach(s=>s.hidden=!p||s.dataset.k!==p.key);if(p&&!still)fit([...p.addSet,...p.dropSet,...(p.look||[])]);else draw()}
 function step(x,how){const b=el("button","step "+(how==="add"?"plus":"minus"));b.append(el("span","sign",how==="add"?"+":"−"),el("span","",x.name+(x.weapon_set?` (weapon set ${x.weapon_set})`:"")),el("span","s",(x.stats||[]).join(", ")));b.onmouseenter=b.onfocus=()=>{focus=x.id;draw()};b.onmouseleave=b.onblur=()=>{focus="";draw()};b.onclick=()=>{const n=by.get(x.id);if(n)go(n.x,n.y,Math.max(view.z,.2));held=x.id;pulse=performance.now();b.parentNode.querySelectorAll(".step").forEach(q=>q.setAttribute("aria-pressed",q===b));draw()};return b}
 // One line on the side: what it gives, and when it is open the points to take out and put in
 function line(key,word){const b=el("button","plan"),s=el("div","steps"),g=el("span","g","Working...");b.dataset.k=s.dataset.k=key;s.hidden=true;b.disabled=true;b.setAttribute("aria-expanded",false);b.append(el("span","t",word),g);
@@ -108,9 +108,12 @@ $("ttGo").onclick=()=>run($("ttGo"),"Testing their points...",async()=>{if(!forI
 // Another player's tree over yours, or one of their changes: green to add, red to take off, gold stays
 async function lay(p){if(cls!==own.class||asc!==own.ascendancy)await change(own.class,own.ascendancy);const w=new Map(Object.entries(p.words||{}));choose({key:"theirs",words:w,addSet:new Set((p.add||[]).map(String)),dropSet:new Set((p.drop||[]).map(String))});say(p.both?`Gold: you both have it (${p.keep.length}). Green: only they have it (${p.add.length}). Red: only you have it (${p.drop.length}).`:"Green: add these. Red: take these off. Gold: keep.")}
 // The points that belong to a full set of gear: they were tested with that gear on, so they get their own line
+window.showSpot=(spot,name)=>{auto=false;spot=String(spot);choose({key:"spot",words:new Map([[spot,[name+" goes in this socket"]]]),addSet:new Set(),dropSet:new Set(),look:[spot]})};
 window.showSet=(t,title)=>{document.querySelectorAll('#plans [data-k="set"]').forEach(x=>x.remove());if(plan&&plan.key==="set")choose(null);wanted="";const r=line("set",title);r.set({dps_pct:t.dps,ehp_pct:t.ehp,add:t.add,remove:t.remove},"Only for that set of gear: tested with it on. Put the gear on first.");$("plans").prepend(...r.nodes);r.b.click()};
 window.showPlan=goal=>{const b=[...document.querySelectorAll(".plan")].find(x=>x.dataset.k.split(",")[1]===goal);if(b&&!b.disabled&&!b.hidden){if(b.getAttribute("aria-expanded")!=="true")b.click()}else wanted=goal};
-window.openTree=async(build,other)=>{try{if(build===forId&&L){if(other&&build)await lay(other);else draw();return}
+let opening=null;
+window.openTree=(build,other)=>{const before=opening,p=(async()=>{await before;await openNow(build,other)})();opening=p;return p};
+const openNow=async(build,other)=>{try{if(build===forId&&L){if(other&&build)await lay(other);else draw();return}
  if(!build){forId="";own={};mine={};planGen++;$("plans").replaceChildren(el("p","note","Check your build first. Then your points light up here, with plans for what to add and what to take off."));say("Hover over any point to see what it does.");$("tBack").hidden=true;await show(cls,asc);all();return}
  say("Reading your points...");forId=build;plan=null;own=await api("tree-mine",{id:build});if(own.ascendancy==="None")own.ascendancy="";await show(own.class,own.ascendancy);mine=own.taken;$("tBack").hidden=true;say(`${Object.values(mine).filter(t=>!t.free).length} points lit up. Gold is yours.`);$("zmine").click();ask();if(other)await lay(other)}catch(e){forId="";say("");fail(e)}};
 })();

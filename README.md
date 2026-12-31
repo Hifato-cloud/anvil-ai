@@ -8,18 +8,37 @@ This is version 0.2, a test version.
 
 ![The start page](pictures/start.png)
 
-## What you get
+## What it does
+
+### Make your build stronger
+- **Check everything:** paste your build once. It tries upgrades for each slot, one at a time, and lists the best ones. Every suggestion says what to put in, what to take out, the DPS and EHP before and after, and the price when there is one.
 - **Four tabs:** Free (what you can do now), Budget (type your limit), Big spends (no limit), and Ceiling (the most your build can do, and what it costs).
-- **Best full set:** in Budget, press "Find my best full set". It builds many whole sets of uniques and an anoint inside your limit, brings resistances as close to 75% as it can, and shows what to put in, what to take out, the price, and DPS and EHP before and after. Then it tests your support gems and passive points again with that gear on, and shows the points on your tree.
-- **My gear:** your DPS, EHP, resistances, crit chance and what you are immune to, with everything your build wears.
-- **In-game window:** point at an item and press Ctrl+D. It shows if the item is better for your build and, if you turn live prices on, what others ask for it. The price comes first, and you can add or remove stats.
+- **Best full set:** in Budget, press "Find my best full set". It builds many whole sets of uniques and an anoint inside your limit and brings resistances as close to 75% as it can. Then it tests your support gems and passive points again with that gear on.
+- **Timeless jewels:** it looks up every number of Heroic Tragedy and Undying Hate for the jewel sockets you already have. Then Path of Building tests the best ones on your build, and you get a trade link for them.
 - **Anoints:** every anoint is tried on your amulet, with what the liquid emotions cost.
-- **Prices:** currency, runes, anoints and uniques, from poe.ninja.
-- **Learn from a top player:** paste the Path of Building code of someone with your class and level. It shows if their lead comes from the tree or the gear, and which of their points help you.
-- **Passive tree:** the whole tree for every class and ascendancy. Hover over a point to read it. Your own points light up in gold. It only moves points you already have: red glows where to take one out, green where to put it in. Your tree is also at the bottom of My build.
-- **Test an item:** paste an item from the game, or a screenshot, and see if it is better for you.
+- **My gear:** your DPS, EHP, resistances, crit chance and what you are immune to, with everything your build wears.
+- **Passive tree:** the whole tree for every class and ascendancy. Your own points light up in gold. It only moves points you already have: red glows where to take one out, green where to put it in.
 - **Learn from a top player:** paste the build of someone who plays your skill. It finds where their damage comes from, tests their gear, gems, jewels, anoint and passive points on your build, and shows the best changes together.
-- **Ask questions:** a free AI on your own PC explains the results.
+
+### Level a new character
+- **Leveling page:** pick one of 10 classes. For each stretch of levels up to 80 you get the skill, its support gems and the best gear, with prices, a cheaper pick and trade links. Up to level 60 it looks at uniques first. After that it takes whatever is best.
+- **Loot filters:** one button puts a filter for your class in the game. There are three:
+
+| Filter | What you see |
+|---|---|
+| Leveling | Everything. Things you don't need are small. |
+| Mid game | Hides plain gear and scraps. Keeps rares your class can use. |
+| End game | Very strict: high-tier rares, good uniques and money. Cheap currency is hidden, even Exalted Orbs while their price is low. |
+
+- **Filter sounds:** common currency such as a Chaos Orb always makes the same short coin sound. High-value drops, such as a Mirror, a Divine Orb or a Perfect Chaos Orb, say their name. The sounds are short, so many drops at once are easier to hear.
+
+### While you play
+- **In-game window:** point at an item and press Ctrl+D. It shows if the item is better for your build and, if you turn live prices on, what others ask for it. You can add or remove stats.
+- **Test an item:** paste an item from the game, or a screenshot, and see if it is better for you.
+- **Prices:** currency, runes, anoints and uniques, from poe.ninja.
+
+### Ask it anything
+- **Ask questions:** a free AI on your own PC explains the results and answers follow-ups.
 - **Web search:** if you turn it on, the AI also looks on Maxroll, Mobalytics, Reddit, YouTube and the wiki, and shows the links.
 - **Memory:** it saves your checks and notes on your PC and uses them in its answers.
 
@@ -78,6 +97,13 @@ Web pages can be old or wrong. The numbers from your own build check are the one
 
 **See what top players do:** open Compare builds and press the poe.ninja link. Pick a player, copy their Path of Building code, paste it back, and press Test it on my build. Every change says what to put in and what to take out. Show both trees colours the passive tree: green to add, red to take off, gold for points you both have. The app does not read player builds from poe.ninja by itself, because poe.ninja does not offer them to outside tools.
 
+## Put a loot filter in the game
+1. Open Leveling and pick your class.
+2. Pick Leveling, Mid game or End game, and press the "Put the ... filter in my game" button.
+3. In Path of Exile 2, open Options and pick the new Anvil filter as your item filter. The app shows the steps.
+
+It never changes a filter it did not make. The filter uses the prices of the day you made it, so press the button again now and then.
+
 ## Check prices in the game
 1. In Path of Exile 2, set the display to Windowed Fullscreen.
 2. In Anvil AI, open In game and turn on the window. Turn on live prices too if you want prices for rare items. Read the warning below first.
@@ -95,6 +121,7 @@ Prices are what sellers ask, not what items sold for.
 - No account, no login, no password. It never asks for your Path of Exile login.
 - No tracking. Your builds and notes stay on your PC. So do your questions, unless you turn on web search. "Delete my data" removes them.
 - It only answers your own PC, not other computers or websites.
+- The loot filter button only adds its own filter and sound files to your Path of Exile 2 folder.
 - It never plays for you or buys anything. The in-game window presses the game's own copy key once each time you press yours.
 - It contacts pathofexile.com for the lists behind trade links and for live prices if you turn them on, poe.ninja for prices, poe2wiki.net for item details and pictures, tavily.com if you turn on web search (it sees your question, class and main skill), and pobb.in, pob.codes, poe2db.tw, rentry.co or pastebin.com if you paste their links. Setup downloads the app's parts from the Python package site.
 
@@ -104,10 +131,14 @@ Prices are what sellers ask, not what items sold for.
 - Links from pobb.in, pob.codes, poe2db.tw, rentry.co and pastebin.com work. For poe.ninja, Maxroll and Mobalytics, copy the build code instead.
 - The tree pictures are read from your own Path of Building. No game art is in this download.
 - The in-game window needs the game in Windowed Fullscreen.
+- Leveling gear is tested on a plain character with no passive points, so the numbers rank items and are not your real damage. The skills come from the guides linked on the page.
+- A loot filter can't see which unique dropped, only its base.
+- The loot filters are new. They passed checks on a PC, but they have not been tried in the real game yet.
+- Timeless jewels: the desecrated lines of Undying Hate are not counted.
 - Not tested yet: rare flasks and rare charms.
 - After a game patch, update Path of Building first.
 
 ## Credits
-Built on [Path of Assistant](https://github.com/ariftahab/path-of-assistant) by Arif Taha Bülbül (MIT licence, see LICENSE). Heading font: Cinzel by The Cinzel Project Authors (Open Font License, see ui/fonts/OFL.txt). Maths and game data from Path of Building Community. Prices from [poe.ninja](https://poe.ninja). The in-game price check was shaped by how [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2), [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade) and [Sidekick](https://github.com/Sidekick-Poe/Sidekick) work; none of their code is used. Game facts from the [PoE 2 Wiki](https://www.poe2wiki.net) (CC BY-NC-SA 3.0).
+Built on [Path of Assistant](https://github.com/ariftahab/path-of-assistant) by Arif Taha Bülbül (MIT licence, see LICENSE). Heading font: Cinzel by The Cinzel Project Authors (Open Font License, see ui/fonts/OFL.txt). Maths and game data from Path of Building Community. The timeless jewel tables are theirs too (work by vaisest, Palycraft, N041M and FrZRyZe, MIT licence, see backend/data/timeless). The voices in the loot filters were made with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0 licence). Prices from [poe.ninja](https://poe.ninja). The in-game price check was shaped by how [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2), [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade) and [Sidekick](https://github.com/Sidekick-Poe/Sidekick) work; none of their code is used. Game facts from the [PoE 2 Wiki](https://www.poe2wiki.net) (CC BY-NC-SA 3.0).
 
 This is a fan-made tool. It is not affiliated with or endorsed by Grinding Gear Games.

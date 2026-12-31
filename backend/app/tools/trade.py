@@ -729,9 +729,24 @@ def pick_default_league(leagues_data: list[dict[str, Any]]) -> str:
     return "Standard"
 
 
+_leagues_read: tuple[Any, Any] = (None, None)  # (which file, its leagues): the file is over 1 MB, so read it once
+
+
+def _disk_leagues() -> tuple[float, Any] | None:
+    global _leagues_read
+    try:
+        seen = DATA_CACHE_PATH.stat()
+    except OSError:
+        return None
+    stamp = (str(DATA_CACHE_PATH), seen.st_mtime_ns, seen.st_size)
+    if _leagues_read[0] != stamp:
+        _leagues_read = (stamp, _read_disk_cache(DATA_CACHE_PATH)[0].get("leagues"))
+    return _leagues_read[1]
+
+
 def cached_league() -> str:
     """The current league from trade data already on this computer, '' if there is none. Never fetches."""
-    entry = _data_cache.get("leagues") or _read_disk_cache(DATA_CACHE_PATH)[0].get("leagues")
+    entry = _data_cache.get("leagues") or _disk_leagues()
     league = pick_default_league(entry[1]) if entry else "Standard"
     return "" if league == "Standard" else league
 

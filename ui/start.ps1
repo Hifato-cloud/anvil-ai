@@ -30,6 +30,17 @@ function Test-Free($port) {
     try { $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $port); $l.Start(); $l.Stop(); return $true } catch { return $false }
 }
 $port = 8785..8794 | Where-Object { -not (Test-Free $_) } | Where-Object { Test-Anvil $_ } | Select-Object -First 1
+# Still running from before the files changed: close it, so the new version opens
+if ($port) {
+    $owner = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    $running = if ($owner) { Get-Process -Id $owner.OwningProcess -ErrorAction SilentlyContinue }
+    $changed = @(Get-ChildItem (Join-Path $Backend "app") -Recurse -Include *.py, *.lua) + @(Get-Item (Join-Path $Backend "data\leveling.json") -ErrorAction SilentlyContinue) | Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($running -and $changed -and $running.StartTime -lt $changed.LastWriteTime) {
+        Stop-Process -Id $running.Id -Force
+        for ($i = 0; $i -lt 25 -and -not (Test-Free $port); $i++) { Start-Sleep -Milliseconds 200 }
+        $port = $null
+    }
+}
 if (-not $port) {
     $port = 8785..8794 | Where-Object { Test-Free $_ } | Select-Object -First 1
     $env:ANVIL_PORT = "$port"

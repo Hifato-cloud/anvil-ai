@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from app import treemap
+from app.bases import level_needed
 from app.pob_engine import PobEngine
 from app.pob_gems import can_support, load_gems, makes_minions, needs_minion
 from app.support_advice import _dps, _families, _wearable
@@ -24,9 +25,7 @@ def _name(text: str) -> str:
     return lines[1] if len(lines) > 1 else lines[0] if lines else "Unknown item"
 
 
-def _level_needed(text: str) -> int:
-    found = re.search(r"^LevelReq: (\d+)", text, re.M)
-    return int(found[1]) if found else 0
+_level_needed = level_needed
 
 
 def worn_items(xml: str) -> tuple[dict[str, str], list[str]]:
