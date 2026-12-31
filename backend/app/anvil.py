@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app import advice, castles, ceiling, art, know, learn, leveling, loot, prices, store, timeless, treemap, web
+from app import advice, castles, ceiling, art, know, learn, leveling, loot, prices, store, timeless, treeedit, treemap, web
 from app.build_check import build_check
 from app.item_upgrades import find_upgrades, score
 from app.pob_details import stored_build_xml
@@ -1277,6 +1277,30 @@ async def tree_mine(req: TreeRequest) -> dict[str, Any]:
         found = await _tree_job(treemap.mine, xml)
         _PLANS[key] = {"class": head.get("className"), "ascendancy": head.get("ascendClassName"), **found}
     return _PLANS[key]
+
+
+class EditPoint(BaseModel):
+    act: str = Field("add", pattern="^(add|drop|choose)$")
+    id: int = Field(..., ge=1, le=10_000_000)
+    set: int = Field(0, ge=0, le=2)
+    choice: int = Field(0, ge=0, le=10_000_000)
+
+
+class EditRequest(BaseModel):
+    """No id: a tree from scratch for ``cls`` and ``asc``. No nodes: the build's own points."""
+    id: str = Field("", pattern=r"^([0-9a-f]{40})?$")
+    cls: str = Field("", max_length=40)
+    asc: str = Field("", max_length=40)
+    nodes: list[tuple[int, int, int]] | None = Field(None, max_length=400)
+    click: EditPoint | None = None
+    look: EditPoint | None = None
+    code: bool = False
+
+
+@router.post("/tree-edit")
+async def tree_edit(req: EditRequest) -> dict[str, Any]:
+    xml = _xml(req.id) if req.id else await _tree_job(treeedit.starter, req.cls, req.asc)
+    return await _tree_job(treeedit.edit, xml, req.model_dump(include={"nodes", "click", "look", "code"}, exclude_none=True))
 
 
 @router.post("/tree-plan")

@@ -210,6 +210,7 @@ function poa_load_build(xmlText)
 	if previous then
 		previous.itemsTab, previous.calcsTab = nil, nil
 	end
+	poaLoads = (poaLoads or 0) + 1
 	mainObject.main:SetMode("BUILD", false, "Path of Assistant", xmlText)
 	runCallback("OnFrame")
 	local build = currentBuild()
@@ -1689,9 +1690,7 @@ do
 
 	-- A copy of an unallocated passive as it would be when allocated: PoB2 reads the weapon set and the
 	-- chosen attribute from the node, so the real node is never changed.
-	local function nodeAsAllocated(spec, entry)
-		local node = spec.nodes[tonumber(entry.id)]
-		if not node or node.alloc or not canAdd(node) then return nil end
+	local function takenCopy(spec, node, entry)
 		local copy = setmetatable({ }, getmetatable(node))
 		for key, value in pairs(node) do copy[key] = value end
 		copy.allocMode = isGlobalOnly(node) and 0 or tonumber(entry.mode) or 0
@@ -1704,6 +1703,13 @@ do
 			copy.dn, copy.sd, copy.mods, copy.modKey, copy.modList = chosen.dn, chosen.sd, chosen.mods, chosen.modKey, chosen.modList
 		end
 		return copy
+	end
+
+	-- The same for a passive the helper may take by itself, nil for any other
+	local function nodeAsAllocated(spec, entry)
+		local node = spec.nodes[tonumber(entry.id)]
+		if not node or node.alloc or not canAdd(node) then return nil end
+		return takenCopy(spec, node, entry)
 	end
 
 	-- argText is JSON: { variants = { { add = { { id, mode, attribute } }, remove = { id, ... } }, ... },
@@ -1853,6 +1859,212 @@ do
 		if not ok then result = { ok = false, error = tostring(result) } end
 		local restored = json.decode(poa_load_build(args.xml))
 		result.restored = restored and restored.ok and true or false
+		return json.encode(result)
+	end
+
+	-- The tree editor: the page sends the whole list of points and one click, PoB2 does what a click in its own
+	-- tree does (same path, same points lost), and answers with the new list and its numbers.
+	-- The build stays changed, so this runs in a worker of its own: every request names all its points.
+	local editor = { }
+
+	local function choiceOf(spec, id)
+		local override = spec.hashOverrides[id]
+		if not override then return 0 end
+		if override.variantEffectId then return override.variantEffectId end
+		return spec:GetAttributeIndexForNodeId(id, override.dn) or 0
+	end
+
+	local function isStart(node)
+		return node.type == "ClassStart" or node.type == "AscendClassStart"
+	end
+
+	-- { { id, weapon set, choice }, ... } sorted, without the start points
+	local function pointList(spec)
+		local list = { }
+		for id, node in pairs(spec.allocNodes) do
+			if not isStart(node) then list[#list + 1] = { id, node.allocMode or 0, choiceOf(spec, id) } end
+		end
+		table.sort(list, function(a, b) return a[1] < b[1] end)
+		return list
+	end
+
+	local function signature(list)
+		local parts = { }
+		for i, point in ipairs(list) do parts[i] = point[1] .. ":" .. (point[2] or 0) .. ":" .. (point[3] or 0) end
+		table.sort(parts)
+		return table.concat(parts, ",")
+	end
+
+	-- A point that is out again must not remember the weapon set it was in: PoB2 would refuse it for the other one
+	local function forgetSets(spec, all)
+		for _, node in pairs(spec.nodes) do
+			if all or not node.alloc then node.allocMode = 0 end
+		end
+	end
+
+	local function setPoints(spec, own, list)
+		local ids, sets, overrides = { }, { }, { }
+		for id in pairs(own.starts) do ids[#ids + 1] = id end
+		for _, point in ipairs(list) do
+			local id, choice = tonumber(point[1]), tonumber(point[3]) or 0
+			if spec.nodes[id] then
+				ids[#ids + 1], sets[id] = id, tonumber(point[2]) or 0
+				if choice > 0 then
+					if own.choices[id] == choice then
+						overrides[id] = copyTableSafe(own.state.hashOverrides[id], true, true)
+					elseif spec.tree.nodes[id] and spec.tree.nodes[id].isMultipleChoiceVariant then
+						overrides[id] = { variantEffectId = choice }
+					end
+				end
+			end
+		end
+		local state = own.state
+		forgetSets(spec, true)
+		spec:ImportFromNodeList(nil, state.classId, state.ascendClassId, state.secondaryAscendClassId, ids, sets, overrides,
+			state.masteryEffects, state.treeVersion)
+		for _, point in ipairs(list) do
+			local id, choice = tonumber(point[1]), tonumber(point[3]) or 0
+			if choice > 0 and not spec.hashOverrides[id] and spec.allocNodes[id] then spec:SwitchAttributeNode(id, choice) end
+		end
+		spec:BuildAllDependsAndPaths()
+	end
+
+	-- Which points the tree reaches from here: { id, the next point toward the tree (0: none), points it costs }
+	local function reachable(spec)
+		local out = { }
+		for id, node in pairs(spec.nodes) do
+			if not node.alloc and not isStart(node) and node.type ~= "Mastery" then
+				if #(node.intuitiveLeapLikesAffecting or { }) > 0 then
+					out[#out + 1] = { id, 0, 1 }
+				elseif node.path and #node.path > 0 and (node.pathDist or 1000) < 1000 then
+					out[#out + 1] = { id, node.path[2] and node.path[2].id or 0, node.pathDist }
+				end
+			end
+		end
+		return out
+	end
+
+	local function lostWith(spec)
+		local out = { }
+		for id, node in pairs(spec.allocNodes) do
+			if not isStart(node) then
+				local list = { }
+				for _, other in ipairs(node.depends or { }) do
+					if other ~= node then list[#list + 1] = other.id end
+				end
+				if #list > 0 then out[tostring(id)] = list end
+			end
+		end
+		return out
+	end
+
+	local function pointCount(build)
+		local used, ascendancy, _, _, one, two, three = build.spec:CountAllocNodes()
+		local output = build.calcsTab.mainOutput or { }
+		return {
+			used = used + math.max(one, two, three) - one - two - three,
+			most = 99 + build.maxWeaponSets + (output.ExtraPoints or 0), ascendancy = ascendancy, ascendancy_most = 8,
+			set1 = one, set2 = two, set_most = build.maxWeaponSets + (output.PassivePointsToWeaponSetPoints or 0),
+			level = build.characterLevel,
+		}
+	end
+
+	local function editorNumbers(build)
+		-- With the level on Auto, PoB2 sets it from the points only after calculating: set it first
+		build:EstimatePlayerProgress()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local run, output, useFullDPS = treeCalculator(build)
+		return { stats = treeStats(output), rows = sideBarRows(build, output), full_dps = useFullDPS, count = pointCount(build) }
+	end
+
+	-- argText is JSON: { nodes = { { id, set, choice } } or nothing for the build's own points,
+	-- click = { act = "add" | "drop" | "choose", id, set, choice }, look = { id, set, choice }, code = true }
+	function poa_tree_edit(argText)
+		local args = json.decode(argText)
+		local build = currentBuild()
+		if not build or not build.spec or not build.calcsTab then
+			return json.encode({ ok = false, error = "No build loaded." })
+		end
+		local spec = build.spec
+		if editor.load ~= poaLoads then
+			local own = { state = spec:CreateUndoState(), starts = { }, choices = { } }
+			for id, node in pairs(spec.allocNodes) do
+				if isStart(node) then own.starts[id] = true end
+				if choiceOf(spec, id) > 0 then own.choices[id] = choiceOf(spec, id) end
+			end
+			own.list = pointList(spec)
+			own.numbers = editorNumbers(build)
+			editor = { load = poaLoads, own = own, now = signature(own.list), numbers = own.numbers }
+		end
+		local own = editor.own
+		local ok, result = pcall(function()
+			local list = args.nodes or own.list
+			if signature(list) ~= editor.now then
+				editor.now, editor.numbers = nil, nil
+				setPoints(spec, own, list)
+			end
+			local click, refused = args.click, nil
+			if args.look then
+				-- A look is the real click: the next request names every point, so nothing has to be put back
+				local node, sig = assert(spec.nodes[tonumber(args.look.id)], "There is no such passive."), signature(list)
+				if not editor.before or editor.before.points ~= sig then
+					editor.before = { points = sig, stats = (editor.numbers or editorNumbers(build)).stats }
+				end
+				click = { act = node.alloc and "drop" or "add", id = node.id, set = args.look.set,
+					choice = not spec.tree.nodes[node.id].isMultipleChoiceVariant and args.look.choice or 0 }
+			end
+			if click then
+				local node = assert(spec.nodes[tonumber(click.id)], "There is no such passive.")
+				assert(not isStart(node), "The start point stays.")
+				editor.now, editor.numbers = nil, nil
+				forgetSets(spec)
+				spec.allocMode, spec.attributeIndex = tonumber(click.set) or 0, math.max(tonumber(click.choice) or 1, 1)
+				if click.act == "drop" then
+					if node.alloc then spec:DeallocNode(node) end
+				elseif click.act == "choose" then
+					if node.alloc and spec.tree.nodes[node.id].isMultipleChoiceVariant then
+						spec:SwitchVariantNode(node.id, tonumber(click.choice))
+					elseif node.alloc then
+						spec:SwitchAttributeNode(node.id, tonumber(click.choice) or 1)
+					end
+					spec:BuildAllDependsAndPaths()
+				elseif not node.alloc then
+					spec:AllocNode(node)
+					-- PoB2 takes the first choice: put in the one that was asked for
+					if node.alloc and (tonumber(click.choice) or 0) > 0 and spec.tree.nodes[node.id].isMultipleChoiceVariant then
+						spec:SwitchVariantNode(node.id, tonumber(click.choice))
+						spec:BuildAllDependsAndPaths()
+					end
+				end
+				spec.allocMode = 0
+				if click.act == "add" and not node.alloc then refused = true end
+			end
+			if not editor.numbers then editor.numbers = editorNumbers(build) end
+			local points = pointList(spec)
+			editor.now = signature(points)
+
+			local answer = { ok = true, refused = refused, nodes = points }
+			if args.look then
+				local kept, gone = { }, { }
+				for _, point in ipairs(points) do kept[point[1]] = true end
+				for _, point in ipairs(list) do
+					if not kept[tonumber(point[1])] and tonumber(point[1]) ~= tonumber(click.id) then gone[#gone + 1] = tonumber(point[1]) end
+				end
+				answer.look, answer.now, answer.gone = editor.numbers.stats, editor.before.stats, gone
+				return answer
+			end
+			editor.before = { points = editor.now, stats = editor.numbers.stats }
+			answer.now, answer.own = editor.numbers, own.numbers
+			answer.own_nodes = own.list
+			answer.reach, answer.lost = reachable(spec), lostWith(spec)
+			if args.code then answer.xml = build:SaveDB("Anvil AI") end
+			return answer
+		end)
+		if not ok then
+			editor.now, editor.numbers = nil, nil
+			return json.encode({ ok = false, error = tostring(result) })
+		end
 		return json.encode(result)
 	end
 

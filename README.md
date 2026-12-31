@@ -49,6 +49,14 @@ Your DPS, EHP, resistances, crit chance and what you are immune to, with everyth
 ### Fix your passive tree
 Your points light up in gold. Red glows where to take a point out, green where to put it in.
 
+Try your own changes, like in Path of Building:
+
+- Click a point to put it in, with the points on the way. Click it again to take it out.
+- Hover over a point to see what it does and what it changes.
+- DPS, EHP, life and resistances change as you click. Your own Path of Building works them out.
+- Undo, start over, or copy the new tree as a Path of Building code.
+- No build yet? Pick a class and start from an empty tree.
+
 ![The passive tree with points to move](pictures/tree.png)
 
 ### Level a new character fast

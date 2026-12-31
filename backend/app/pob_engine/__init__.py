@@ -580,6 +580,15 @@ class PobEngine:
         payload = {"op": "tree_apply", "xml": build_xml, "add": add, "remove": remove, "other_sets": other_sets}
         return self._run_item_op(build_xml, payload, TREE_TIMEOUT_S, "apply passives with")
 
+    def edit_tree(self, build_xml: str, request: dict[str, Any]) -> dict[str, Any] | None:
+        """One click in the tree editor (see headless.lua ``poa_tree_edit``).
+
+        The worker keeps the changed tree loaded, so call this only on an engine that does nothing else.
+        """
+        if not build_xml or not self.available():
+            return None
+        return self._run_item_op(build_xml, {**request, "op": "tree_edit"}, TREE_TIMEOUT_S, "change the tree with")
+
     def timeless_state(self, build_xml: str) -> dict[str, Any] | None:
         """The jewel sockets of ``build_xml``, the notables it took near each, and the timeless jewel it wears."""
         if not build_xml or not self.available():

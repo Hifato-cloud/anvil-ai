@@ -240,11 +240,27 @@ def _layout(stamp: str) -> dict[str, Any]:
     }
 
 
+@lru_cache(maxsize=2)
+def _choices(_stamp: str) -> dict[str, Any]:
+    """Points that let the player pick what they give. ``each``: the number Path of Building uses, name, words, and
+    the points that unlock it. Every attribute point has the same list, so it is given once."""
+    attribute, picks = [], {}
+    for nid, n in _tree()[1]["nodes"].items():
+        options = n.get("options") or []
+        options = list(options.values()) if isinstance(options, dict) else options
+        if n.get("isAttribute"):
+            attribute = attribute or [[i, o["name"], o.get("stats") or [], [str(u) for u in o.get("unlockedBy") or []]] for i, o in enumerate(options, 1)]
+            picks[nid] = 0
+        elif n.get("isMultipleChoiceVariant"):
+            picks[nid] = [[o["effectId"], o["name"], o.get("stats") or [], []] for o in options if o.get("effectId")]
+    return {"attribute": attribute, "points": picks}
+
+
 def layout(class_name: str, ascendancy: str) -> dict[str, Any]:
     """The whole tree, with the names and words this class and ascendancy see."""
     base = _layout(_tree()[2])
     words = get_passive_tree().for_character(class_name, ascendancy).nodes
-    return {**base, "text": {
+    return {**base, "choices": _choices(_tree()[2]), "text": {
         n["id"]: [words[n["id"]].get("name") or "", *(words[n["id"]].get("stats") or [])] for n in base["nodes"] if n["id"] in words}}
 
 
